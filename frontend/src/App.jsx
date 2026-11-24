@@ -6,17 +6,17 @@ import TaskCard from './components/TaskCard';
 import NotificationBanner from './components/NotificationBanner';
 import StatsOverview from './components/StatsOverview';
 import TestAlertModal from './components/TestAlertModal';
+import EmployeeWorkspaces from './components/EmployeeWorkspaces';
+import OrgManagementModal from './components/OrgManagementModal';
 import { api, getAuthToken, getStoredUser } from './api/client';
 import { playAlertChime } from './utils/sound';
 import { 
   Plus, 
   Search, 
   Filter, 
-  CheckCircle2, 
-  ListFilter, 
-  Clock, 
-  AlertCircle,
-  Inbox
+  Inbox,
+  FolderOpen,
+  LayoutDashboard
 } from 'lucide-react';
 import './App.css';
 
@@ -40,11 +40,23 @@ function storeNotifiedIds(idsSet) {
 }
 
 export default function App() {
+  // Query param detection for invite onboarding link: ?invite=<token>
+  const [inviteToken, setInviteToken] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('invite') || '';
+    }
+    return '';
+  });
+
   // Authentication state
   const [user, setUser] = useState(getStoredUser());
-  const [isAuthenticated, setIsAuthenticated] = useState(!!getAuthToken());
+  const [isAuthenticated, setIsAuthenticated] = useState(!!getAuthToken() && !inviteToken);
 
-  // Task state
+  // Main navigation view for Admins & Supervisors: 'my_tasks' or 'employee_workspaces'
+  const [mainView, setMainView] = useState('my_tasks');
+
+  // Task state for "My Tasks"
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('active'); // 'active', 'completed', 'all'
@@ -54,7 +66,10 @@ export default function App() {
   // Modals state
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [taskToEdit, setTaskToEdit] = useState(null);
+  const [assignedMemberForTask, setAssignedMemberForTask] = useState(null);
+  const [orgMembersList, setOrgMembersList] = useState([]);
   const [testModalOpen, setTestModalOpen] = useState(false);
+  const [orgManagementOpen, setOrgManagementOpen] = useState(false);
 
   // 1-Hour Urgent notification state
   const [urgentTasks, setUrgentTasks] = useState([]);
@@ -64,6 +79,8 @@ export default function App() {
 
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
+
+  const isSupervisorOrAdmin = user?.profile?.is_org_supervisor;
 
   // Request browser notification permission
   const requestNotificationPermission = async () => {
@@ -93,7 +110,6 @@ export default function App() {
     let triggerAudio = false;
 
     taskList.forEach((task) => {
-      // Only incomplete tasks with a deadline
       if (task.is_completed || !task.deadline) return;
 
       const deadlineMs = new Date(task.deadline).getTime();
@@ -106,13 +122,11 @@ export default function App() {
           minutesLeft: diffMinutes,
         });
 
-        // Trigger native notification & audio if not already notified
         if (!notifiedIds.has(task.id)) {
           notifiedIds.add(task.id);
           storeNotifiedIds(notifiedIds);
           triggerAudio = true;
 
-          // Native HTML5 Browser Notification
           if ('Notification' in window && Notification.permission === 'granted') {
             try {
               new Notification(`⚡ 1-Hour Deadline Alert!`, {
@@ -138,12 +152,12 @@ export default function App() {
     }
   }, []);
 
-  // Fetch tasks from DRF API
+  // Fetch tasks for the current user
   const fetchTasks = useCallback(async () => {
     if (!isAuthenticated) return;
     setLoading(true);
     try {
-      const data = await api.getTodos();
+      const data = await api.getTodos({ view: 'mine' });
       setTasks(data);
       checkOneHourDeadlines(data);
     } catch (err) {
@@ -157,13 +171,16 @@ export default function App() {
     }
   }, [isAuthenticated, checkOneHourDeadlines]);
 
-  // Initial load: verify token and load tasks
+  // Initial load: verify token and load user + tasks
   useEffect(() => {
     if (isAuthenticated) {
       api.getCurrentUser()
         .then((currUser) => {
           setUser(currUser);
           fetchTasks();
+          if (currUser?.profile?.is_org_supervisor) {
+            api.getOrgMembers().then(setOrgMembersList).catch(() => {});
+          }
         })
         .catch(() => {
           handleLogout();
@@ -171,11 +188,10 @@ export default function App() {
     }
   }, [isAuthenticated]);
 
-  // 1-Minute Interval Check for Deadlines (per specification)
+  // Periodic 30-sec check for 1-hour deadlines
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    // Run check every 30 seconds for responsive accuracy
     const interval = setInterval(() => {
       checkOneHourDeadlines(tasksRef.current);
     }, 30000);
@@ -187,7 +203,11 @@ export default function App() {
   const handleLoginSuccess = (userData) => {
     setUser(userData);
     setIsAuthenticated(true);
-    // Automatically prompt for notification permission on login
+    setInviteToken('');
+    // Clean URL if invite token was in query params
+    if (window.history.replaceState) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
     if ('Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().then((perm) => {
         setNotificationPermission(perm);
@@ -201,6 +221,7 @@ export default function App() {
     setIsAuthenticated(false);
     setTasks([]);
     setUrgentTasks([]);
+    setMainView('my_tasks');
   };
 
   // Task actions
@@ -211,11 +232,14 @@ export default function App() {
         setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       } else {
         const created = await api.createTodo(taskPayload);
-        setTasks((prev) => [created, ...prev]);
+        // If assigned to current user, prepend to tasks list
+        if (!taskPayload.assigned_user_id || taskPayload.assigned_user_id === user.id) {
+          setTasks((prev) => [created, ...prev]);
+        }
       }
       setTaskModalOpen(false);
       setTaskToEdit(null);
-      // Re-run deadline check
+      setAssignedMemberForTask(null);
       setTimeout(() => checkOneHourDeadlines(tasksRef.current), 200);
     } catch (err) {
       alert(`Error saving task: ${err.message}`);
@@ -226,10 +250,10 @@ export default function App() {
     try {
       const updated = await api.toggleComplete(taskId);
       setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      // If completed, remove from urgent banner if present
       if (updated.is_completed) {
         setUrgentTasks((prev) => prev.filter((t) => t.id !== taskId));
       }
+      return updated;
     } catch (err) {
       alert(`Failed to update status: ${err.message}`);
     }
@@ -246,7 +270,19 @@ export default function App() {
     }
   };
 
-  // Helper: Create a real test task due in 57 minutes
+  const handleOpenAddTask = (assignedMember = null) => {
+    setTaskToEdit(null);
+    setAssignedMemberForTask(assignedMember);
+    setTaskModalOpen(true);
+  };
+
+  const handleOpenEditTask = (task) => {
+    setTaskToEdit(task);
+    setAssignedMemberForTask(null);
+    setTaskModalOpen(true);
+  };
+
+  // Test 1-hr task creator
   const handleCreateTestTask = async () => {
     const deadline57m = new Date(Date.now() + 57 * 60 * 1000).toISOString();
     const testPayload = {
@@ -257,7 +293,6 @@ export default function App() {
       is_completed: false,
     };
 
-    // Remove from notified storage so alert fires fresh
     const notified = getStoredNotifiedIds();
     storeNotifiedIds(notified);
 
@@ -267,7 +302,6 @@ export default function App() {
     checkOneHourDeadlines(updatedTasks);
   };
 
-  // Helper: Trigger simulated urgent alert
   const handleTriggerSimulatedAlert = () => {
     const dummy = {
       id: 999999,
@@ -284,210 +318,277 @@ export default function App() {
     }
   };
 
-  // Filter tasks based on tabs, priority, and search
+  // Filter tasks for personal view
   const filteredTasks = tasks.filter((task) => {
-    // Tab filter: Active vs Completed vs All
     if (activeTab === 'active' && task.is_completed) return false;
     if (activeTab === 'completed' && !task.is_completed) return false;
-
-    // Priority filter
     if (priorityFilter !== 'ALL' && task.priority !== priorityFilter) return false;
-
-    // Search query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchTitle = task.title.toLowerCase().includes(q);
       const matchDesc = task.description && task.description.toLowerCase().includes(q);
       if (!matchTitle && !matchDesc) return false;
     }
-
     return true;
   });
 
-  const activeCount = tasks.filter((t) => !t.is_completed).length;
-  const completedCount = tasks.filter((t) => t.is_completed).length;
-
   return (
     <div className="app-layout">
-      {/* Navbar with brand, Admin portal link, alerts status, test button, user info */}
+      {/* Top Navbar */}
       <Navbar
         user={user}
         onLogout={handleLogout}
         notificationPermission={notificationPermission}
         onRequestNotificationPermission={requestNotificationPermission}
         onOpenTestAlert={() => setTestModalOpen(true)}
+        onOpenOrgManagement={() => setOrgManagementOpen(true)}
       />
 
-      {/* Auth Screen Modal if not logged in */}
-      {!isAuthenticated && <AuthModal onLoginSuccess={handleLoginSuccess} />}
+      {/* Auth Modal (Login / Register / Onboarding Invite) */}
+      {(!isAuthenticated || inviteToken) && (
+        <AuthModal 
+          onLoginSuccess={handleLoginSuccess}
+          initialInviteToken={inviteToken}
+        />
+      )}
 
+      {/* Main Content Area */}
       {isAuthenticated && (
         <main className="main-content">
-          <div className="content-container">
-            {/* 1-Hour Deadline Urgent Alert Banner */}
+          {/* Top Banner for Urgent 1-Hour Tasks */}
+          {urgentTasks.length > 0 && (
             <NotificationBanner
               urgentTasks={urgentTasks}
-              onDismiss={() => setUrgentTasks([])}
               onCompleteTask={handleToggleComplete}
+              onDismiss={(id) => setUrgentTasks((prev) => prev.filter((t) => t.id !== id))}
             />
+          )}
 
-            {/* Quick Stats Overview */}
-            <StatsOverview todos={tasks} />
-
-            {/* Dashboard Controls Bar */}
-            <div className="dashboard-controls">
-              {/* Tabs: Active / Completed / All */}
-              <div className="tab-pills">
+          <div className="content-container">
+            {/* View Switcher for Organization Supervisors & Admins */}
+            {isSupervisorOrAdmin && (
+              <div className="view-mode-tabs">
                 <button
-                  className={`tab-pill ${activeTab === 'active' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('active')}
+                  type="button"
+                  className={`view-tab ${mainView === 'my_tasks' ? 'active' : ''}`}
+                  onClick={() => setMainView('my_tasks')}
                 >
-                  <Clock size={16} />
-                  <span>Active Tasks</span>
-                  <span className="tab-badge">{activeCount}</span>
+                  <LayoutDashboard size={18} />
+                  <span>My Tasks Dashboard</span>
                 </button>
-
                 <button
-                  className={`tab-pill ${activeTab === 'completed' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('completed')}
+                  type="button"
+                  className={`view-tab ${mainView === 'employee_workspaces' ? 'active' : ''}`}
+                  onClick={() => setMainView('employee_workspaces')}
                 >
-                  <CheckCircle2 size={16} />
-                  <span>Completed</span>
-                  <span className="tab-badge">{completedCount}</span>
-                </button>
-
-                <button
-                  className={`tab-pill ${activeTab === 'all' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('all')}
-                >
-                  <ListFilter size={16} />
-                  <span>All Tasks</span>
-                  <span className="tab-badge">{tasks.length}</span>
+                  <FolderOpen size={18} />
+                  <span>Employee Workspaces / Folders</span>
+                  <span className="view-tab-tag">Supervisor View</span>
                 </button>
               </div>
+            )}
 
-              {/* Add Task Primary Action Button */}
-              <button
-                className="btn btn-primary add-task-btn"
-                onClick={() => {
-                  setTaskToEdit(null);
-                  setTaskModalOpen(true);
-                }}
-              >
-                <Plus size={18} />
-                <span>Add Task</span>
-              </button>
-            </div>
+            {/* TAB 1: EMPLOYEE WORKSPACES HIERARCHY */}
+            {isSupervisorOrAdmin && mainView === 'employee_workspaces' ? (
+              <EmployeeWorkspaces
+                user={user}
+                onAddTaskForEmployee={(member) => handleOpenAddTask(member)}
+                onEditTask={handleOpenEditTask}
+                onToggleComplete={handleToggleComplete}
+                onDeleteTask={handleDeleteTask}
+              />
+            ) : (
+              /* TAB 2: MY PERSONAL / INDIVIDUAL TASKS DASHBOARD */
+              <div className="dashboard-view">
+                {/* Dashboard Stats */}
+                <StatsOverview todos={tasks} tasks={tasks} />
 
-            {/* Filters & Search Row */}
-            <div className="filter-search-bar">
-              <div className="search-input-box">
-                <Search size={16} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Search tasks by name or description..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-                {searchQuery && (
-                  <button className="clear-search-btn" onClick={() => setSearchQuery('')}>
-                    ×
+                {/* Dashboard Header & Quick Add */}
+                <div className="dashboard-header">
+                  <div className="dashboard-header-text">
+                    <h2 className="dashboard-title">
+                      {user?.profile?.account_type === 'ORGANIZATION' ? 'My Assigned Tasks' : 'My Tasks'}
+                    </h2>
+                    <p className="dashboard-subtitle">
+                      {user?.profile?.account_type === 'ORGANIZATION'
+                        ? 'Your personal task queue within the organization.'
+                        : 'Private personal workspace. Monitored for 1-hour deadlines.'}
+                    </p>
+                  </div>
+                  <button className="btn btn-primary add-task-btn" onClick={() => handleOpenAddTask(null)}>
+                    <Plus size={18} />
+                    <span>Add Task</span>
                   </button>
+                </div>
+
+                {/* Controls Bar: Tabs, Search, Priority Filters */}
+                <div className="controls-bar">
+                  <div className="tabs-group">
+                    <button
+                      type="button"
+                      className={`tab-btn ${activeTab === 'active' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('active')}
+                    >
+                      <span>Active</span>
+                      <span className="tab-pill-badge">{tasks.filter((t) => !t.is_completed).length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`tab-btn ${activeTab === 'completed' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('completed')}
+                    >
+                      <span>Completed</span>
+                      <span className="tab-pill-badge">{tasks.filter((t) => t.is_completed).length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('all')}
+                    >
+                      <span>All Tasks</span>
+                      <span className="tab-pill-badge">{tasks.length}</span>
+                    </button>
+                  </div>
+
+                  <div className="filters-group">
+                    <div className="search-box">
+                      <Search size={16} className="search-icon" />
+                      <input
+                        type="text"
+                        placeholder="Search tasks..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          className="search-clear-btn"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Clear search"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="filter-dropdown">
+                      <Filter size={15} className="filter-icon" />
+                      <select
+                        value={priorityFilter}
+                        onChange={(e) => setPriorityFilter(e.target.value)}
+                      >
+                        <option value="ALL">All Priorities</option>
+                        <option value="High">High Priority</option>
+                        <option value="Medium">Medium Priority</option>
+                        <option value="Low">Low Priority</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Task Grid */}
+                {loading ? (
+                  <div className="folders-loading">
+                    <div className="spinner-large"></div>
+                    <span>Loading tasks...</span>
+                  </div>
+                ) : filteredTasks.length === 0 ? (
+                  <div className="empty-tasks-box">
+                    <div className="empty-icon-circle">
+                      <Inbox size={32} />
+                    </div>
+                    <h3>
+                      {activeTab === 'active' && tasks.some((t) => t.is_completed)
+                        ? 'All Caught Up!'
+                        : 'No tasks found'}
+                    </h3>
+                    <p>
+                      {searchQuery || priorityFilter !== 'ALL'
+                        ? 'No tasks match your current search or filter criteria.'
+                        : activeTab === 'active' && tasks.some((t) => t.is_completed)
+                        ? `You have completed all active tasks! Switch to the Completed tab to review them, or create a new task.`
+                        : activeTab === 'completed'
+                        ? 'You haven’t completed any tasks yet.'
+                        : 'Your task list is empty. Create a new task to get started!'}
+                    </p>
+                    <div className="empty-actions">
+                      {activeTab === 'active' && tasks.some((t) => t.is_completed) && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => setActiveTab('completed')}
+                        >
+                          <span>View Completed ({tasks.filter((t) => t.is_completed).length})</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => handleOpenAddTask(null)}
+                      >
+                        <Plus size={16} />
+                        <span>Create New Task</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="task-cards-grid">
+                    {filteredTasks.map((task) => {
+                      const isUrgent = urgentTasks.some((u) => u.id === task.id);
+                      return (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          onEdit={() => handleOpenEditTask(task)}
+                          onToggleComplete={() => handleToggleComplete(task.id)}
+                          onDelete={() => handleDeleteTask(task.id, task.title)}
+                          isUrgent={isUrgent}
+                        />
+                      );
+                    })}
+                  </div>
                 )}
               </div>
-
-              {/* Priority Filter */}
-              <div className="priority-filter-box">
-                <Filter size={15} className="filter-icon" />
-                <select
-                  value={priorityFilter}
-                  onChange={(e) => setPriorityFilter(e.target.value)}
-                >
-                  <option value="ALL">All Priorities</option>
-                  <option value="High">High Priority</option>
-                  <option value="Medium">Medium Priority</option>
-                  <option value="Low">Low Priority</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Task Cards Grid */}
-            <div className="tasks-container">
-              {loading && tasks.length === 0 ? (
-                <div className="loading-state">
-                  <div className="spinner-large"></div>
-                  <p>Loading your tasks...</p>
-                </div>
-              ) : filteredTasks.length === 0 ? (
-                <div className="empty-state">
-                  <div className="empty-icon-circle">
-                    <Inbox size={40} />
-                  </div>
-                  <h3>
-                    {searchQuery
-                      ? 'No matching tasks found'
-                      : activeTab === 'completed'
-                      ? 'No completed tasks yet'
-                      : 'No active tasks right now!'}
-                  </h3>
-                  <p>
-                    {searchQuery
-                      ? 'Try adjusting your search terms or priority filters.'
-                      : activeTab === 'completed'
-                      ? 'Complete some of your active tasks to view them here.'
-                      : 'Add your first task with a deadline to stay on track.'}
-                  </p>
-                  {!searchQuery && activeTab !== 'completed' && (
-                    <button
-                      className="btn btn-primary mt-4"
-                      onClick={() => {
-                        setTaskToEdit(null);
-                        setTaskModalOpen(true);
-                      }}
-                    >
-                      <Plus size={16} />
-                      <span>Create New Task</span>
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="task-cards-grid">
-                  {filteredTasks.map((task) => (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      onToggleComplete={handleToggleComplete}
-                      onEdit={(t) => {
-                        setTaskToEdit(t);
-                        setTaskModalOpen(true);
-                      }}
-                      onDelete={handleDeleteTask}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
+            )}
           </div>
         </main>
       )}
 
-      {/* Task Creation / Edit Modal */}
+      {/* Task Creation & Editing Modal */}
       <TaskModal
         isOpen={taskModalOpen}
         onClose={() => {
           setTaskModalOpen(false);
           setTaskToEdit(null);
+          setAssignedMemberForTask(null);
         }}
         onSave={handleSaveTask}
         taskToEdit={taskToEdit}
+        assignedMember={assignedMemberForTask}
+        orgMembers={orgMembersList}
+        isOrgSupervisor={isSupervisorOrAdmin}
       />
 
-      {/* 1-Hour Alert Testing Modal */}
+      {/* Organization Management Modal (Admin / Owner Only) */}
+      {user?.profile?.role === 'OWNER' && (
+        <OrgManagementModal
+          isOpen={orgManagementOpen}
+          onClose={() => setOrgManagementOpen(false)}
+          user={user}
+          onTeamUpdated={() => {
+            api.getOrgMembers().then(setOrgMembersList).catch(() => {});
+          }}
+        />
+      )}
+
+      {/* Test Alert Modal */}
       <TestAlertModal
         isOpen={testModalOpen}
         onClose={() => setTestModalOpen(false)}
         onCreateTestTask={handleCreateTestTask}
         onTriggerSimulatedAlert={handleTriggerSimulatedAlert}
+        notificationPermission={notificationPermission}
+        onRequestNotificationPermission={requestNotificationPermission}
       />
     </div>
   );

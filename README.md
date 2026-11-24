@@ -1,281 +1,168 @@
-# TaskMaster — Full-Stack TODO Application
+# TaskMaster — Full-Stack Multi-Tenant TODO Application
 
-A modern, full-stack TODO List web application built with **Django REST Framework (DRF)** on the backend and **React (Vite)** on the frontend, featuring user authentication, customized Django administration, task priority color-coding, and an automated **1-hour deadline notification system** with browser alerts and audio chimes.
+A modern, full-stack TODO List web application built with **Django REST Framework (DRF)** on the backend and **React (Vite)** on the frontend, featuring **Multi-Tenancy** (Personal Use vs Organization), Role-Based Access Control (RBAC), Employee Workspace Folders, customized Django administration, and an automated **1-hour deadline notification system** with browser alerts and audio chimes.
 
 ---
 
 ## Table of Contents
-- [Architecture & Tech Stack](#architecture--tech-stack)
+- [Multi-Tenancy & Architecture](#multi-tenancy--architecture)
+- [Account Types & Roles](#account-types--roles)
 - [Directory Structure](#directory-structure)
-- [Prerequisites](#prerequisites)
-- [Step-by-Step Setup Guide](#step-by-step-setup-guide)
-  - [1. Backend Setup (Django & DRF)](#1-backend-setup-django--drf)
-  - [2. Create Initial Superuser & Demo Data](#2-create-initial-superuser--demo-data)
-  - [3. Frontend Setup (React & Vite)](#3-frontend-setup-react--vite)
+- [Prerequisites & Running the App](#prerequisites--running-the-app)
+- [Employee Invitation & Onboarding Flow](#employee-invitation--onboarding-flow)
+- [Employee Workspaces / Folders UI](#employee-workspaces--folders-ui)
 - [Testing the 1-Hour Deadline Notification System](#testing-the-1-hour-deadline-notification-system)
-- [Admin Portal](#admin-portal)
+- [Pre-Seeded Demo Accounts](#pre-seeded-demo-accounts)
 - [API Endpoints Reference](#api-endpoints-reference)
 - [Running Automated Tests](#running-automated-tests)
 
 ---
 
-## Architecture & Tech Stack
+## Multi-Tenancy & Architecture
 
-| Layer | Technology | Key Features |
+TaskMaster provides two primary modes of operation with strict tenant data isolation:
+
+| Account Type | Description | Visibility & Access Control |
 |---|---|---|
-| **Backend** | Python 3, Django, Django REST Framework (`djangorestframework`, `django-cors-headers`) | Built-in Auth, Token Authentication, Custom Django Admin for Tasks & Users, Strict User Task Isolation, RESTful CRUD |
-| **Frontend** | React 19, Vite, Standard JavaScript, HTML5, CSS3, `lucide-react` | Responsive Dashboard, Priority Tagging, Active/Completed Tabs, HTML5 Notification API, Web Audio API Sound Chimes |
-| **Database** | SQLite (default development DB) | Pre-configured with automatic migrations |
+| **Personal Use (Default)** | Designed for standard individual users. | **100% Private & Isolated.** Tasks are strictly associated with the personal user. No organization or external user can view or access them. |
+| **Organization** | Designed for companies, agencies, and teams. | **Scoped Multi-Tenancy.** Supports an Organization entity with domain validation, employee invite links, and role-based permissions. |
+
+### Organization Roles (RBAC):
+1. **Admin / Owner:** Full administrative control. Can manage company settings, invite/remove members, promote supervisors, and view/monitor all employee workspaces.
+2. **Supervisor / Manager:** Granted `can_supervise` rights. Can inspect all employee folders, monitor workloads, and review upcoming/urgent deadlines.
+3. **Employee:** Standard team member. Can only create, view, edit, and complete their own assigned tasks within the organization.
 
 ---
 
-## Directory Structure
+## Pre-Seeded Demo Accounts
 
-```
-TO-DO/
-├── backend/
-│   ├── manage.py
-│   ├── requirements.txt
-│   ├── seed_data.py                  # Seed script for superuser & sample tasks
-│   ├── todo_backend/
-│   │   ├── settings.py               # Django & DRF settings, CORS, Auth
-│   │   ├── urls.py                   # Root URLs: /admin/ and /api/
-│   │   ├── wsgi.py
-│   │   └── asgi.py
-│   └── todos/
-│       ├── admin.py                  # Customized Task & User Admin with badges
-│       ├── models.py                 # Todo model (user, title, deadline, priority, is_completed)
-│       ├── serializers.py            # DRF serializers (Todo, User, Register)
-│       ├── views.py                  # ViewSet with user isolation & auth endpoints
-│       ├── urls.py                   # /api/todos/ and /api/auth/ routing
-│       └── tests.py                  # Automated test suite
-├── frontend/
-│   ├── package.json
-│   ├── vite.config.js                # Vite config with backend proxy
-│   ├── index.html
-│   └── src/
-│       ├── App.jsx                   # Main React dashboard & 1-hr alert loop
-│       ├── App.css                   # Custom responsive styling
-│       ├── index.css
-│       ├── api/
-│       │   └── client.js             # Token-authenticated API client
-│       ├── utils/
-│       │   ├── sound.js              # Web Audio API chime generator
-│       │   └── dateUtils.js          # Countdown & 1-hour window calculation
-│       └── components/
-│           ├── Navbar.jsx            # Top navigation & Admin link for staff
-│           ├── AuthModal.jsx         # Sign in & registration modal
-│           ├── TaskCard.jsx          # Individual task cards with priority badges
-│           ├── TaskModal.jsx         # Add/edit task modal with 57m preset
-│           ├── NotificationBanner.jsx# Urgent 1-hour banner inside UI
-│           ├── StatsOverview.jsx     # Dashboard counters
-│           └── TestAlertModal.jsx    # Quick 1-click test center
-└── README.md
-```
+To test all account types and roles immediately, run `python seed_data.py` inside `backend/`. The following test accounts are ready:
+
+| Role | Username | Password | Email | Context |
+|---|---|---|---|---|
+| **Org Admin (Owner)** | `admin` | `admin123` | `admin@acmeworks.com` | Acme Corporation (Owner with full team management & folder view) |
+| **Supervisor** | `sarah_manager` | `sarah123` | `sarah@acmeworks.com` | Acme Corporation (Supervisor with employee inspection rights) |
+| **Employee** | `marcus_dev` | `marcus123` | `marcus@acmeworks.com` | Acme Corporation (Employee with task due in 56m) |
+| **Personal User** | `john_doe` | `john123` | `john.doe@gmail.com` | 100% Private Personal Workspace |
 
 ---
 
-## Prerequisites
+## Quick Start Guide
 
-- **Python**: 3.10 or higher
-- **Node.js**: 18.0 or higher
-- **npm**: 9.0 or higher
-
----
-
-## Quick Start (Windows 1-Click Launchers)
-
-For convenience on Windows, you can simply double-click or run:
-- **`start_backend.bat`** — Launches the Django server at `http://127.0.0.1:8000/` using the proper environment.
-- **`start_frontend.bat`** — Launches the Vite React dev server at `http://localhost:5173/`.
-
----
-
-## Step-by-Step Setup Guide
-
-### 1. Backend Setup (Django & DRF)
-
-Open a terminal in the project root (`TO-DO`):
-
-#### On Windows (PowerShell):
+### 1. Backend (Django)
 ```powershell
-# Navigate to backend directory
-cd backend
+cd "Advance-TODO\backend"
 
-# Option A: Run directly using the virtual environment python:
-.\venv\Scripts\python.exe manage.py runserver
+# 1. (Optional) Activate your virtual environment if created:
+# .\venv\Scripts\Activate.ps1
 
-# Option B: If you prefer running standard 'python':
-# (Packages are already installed in both virtual environment and system python)
-python manage.py runserver
-
-# Note: If PowerShell shows 'activate.ps1 cannot be loaded because running scripts is disabled',
-# run this once in PowerShell:
-# Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-# .\venv\Scripts\activate
-```
-
-#### On Linux / macOS:
-```bash
-# Navigate to backend directory
-cd backend
-
-# Create virtual environment
-python3 -m venv venv
-
-# Activate virtual environment
-source venv/bin/activate
-
-# Install required Python packages
-pip install -r requirements.txt
-
-# Run database migrations
+# 2. Apply database migrations
 python manage.py migrate
-```
 
----
-
-### 2. Create Initial Superuser & Demo Data
-
-You can automatically seed the database with an admin user and demo tasks (including a task due in 58 minutes to test the 1-hour alert immediately):
-
-```bash
-# Run the automated seed script
+# 3. Seed demo accounts and sample tasks
 python seed_data.py
-```
-> **Default Superuser Credentials:**
-> - **Username:** `admin`
-> - **Password:** `admin123`
-> - **Email:** `admin@example.com`
 
-*Alternatively, create a custom superuser manually:*
-```bash
-python manage.py createsuperuser
-```
-
-#### Start the Django Development Server:
-```bash
+# 4. Start the Django server
 python manage.py runserver
 ```
-The Django backend will be running at **`http://127.0.0.1:8000/`**.
+> Running at: **`http://127.0.0.1:8000/`**
 
----
-
-### 3. Frontend Setup (React & Vite)
-
-Open a **second terminal** in the project root:
-
-#### On Windows (PowerShell):
+### 2. Frontend (React + Vite)
+In a second terminal:
 ```powershell
-# Navigate to frontend directory
-cd frontend
+cd "Advance-TODO\frontend"
 
-# Use npm.cmd (bypasses Windows PowerShell script restriction):
-npm.cmd run dev
+# 1. Install npm dependencies (if not done yet)
+npm install
 
-# Or enable PowerShell scripts permanently:
-# Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
-# npm run dev
-```
-
-#### On Linux / macOS or Command Prompt (cmd.exe):
-```bash
-# Navigate to frontend directory
-cd frontend
-
-# Start the Vite development server
+# 2. Start the Vite dev server
 npm run dev
 ```
+> Running at: **`http://localhost:5173/`**
 
-Open your browser at **`http://localhost:5173/`**.
+---
+
+## Employee Invitation & Onboarding Flow
+
+1. **Sending Invitations:**
+   - Log in as the Organization Owner (`admin` / `admin123`).
+   - Click the **"Manage Team"** button in the navbar.
+   - Enter an employee email (e.g., `developer@acmeworks.com`).
+   - The system checks that the email matches the company domain (`@acmeworks.com`).
+   - Click **"Generate Invite Link"**.
+2. **Employee Onboarding:**
+   - Copy the generated link (e.g. `http://localhost:5173/?invite=<token>`).
+   - Open the link in a private/incognito window.
+   - The registration modal automatically opens in **"Activate Employee Account"** mode:
+     - Organization name and corporate email are pre-filled and locked.
+     - The employee enters their username, name, and password.
+     - Once submitted, they are automatically logged in and joined to the organization as an Employee.
+
+---
+
+## Employee Workspaces / Folders UI
+
+For Organization Owners and Supervisors:
+- In the main interface, toggle to the **"Employee Workspaces / Folders"** tab.
+- **Folder Navigation:**
+  - Displays each employee in the organization as a folder card (e.g. `📁 Marcus Vance (3 tasks, 1 urgent)`).
+  - Shows task counts (Total, Active, Done) and flags members with urgent tasks due in under 1 hour.
+- **Folder Drilldown:**
+  - Clicking any employee folder opens their dedicated workspace view.
+  - Supervisors can inspect the employee's active and completed tasks, filter by priority or search queries.
+  - Supervisors can directly click **"Assign Task"** to assign new tasks to that specific employee.
 
 ---
 
 ## Testing the 1-Hour Deadline Notification System
 
-The application includes an automated deadline checker that monitors active tasks against your local time every minute. If any task is **between 55 and 60 minutes away from its deadline** and not marked complete:
-1. **Web Audio Sound Chime**: Plays a melodic 3-tone notification arpeggio.
-2. **Native Browser Notification**: Triggers an OS-level notification using the HTML5 Notification API.
-3. **Urgent In-App Banner**: Displays a glowing orange/red top banner with task details and 1-click completion.
-4. **Card Highlight**: The task card highlights with an orange border and alert tag.
-5. **Deduplication**: Notified task IDs are persisted in `localStorage` so duplicate alerts do not repeat for the same task.
-
-### How to Test It:
-
-#### Method 1: Log in with Seeded Admin Account
-1. Open `http://localhost:5173/` and sign in with `admin` / `admin123`.
-2. Allow browser notifications when prompted.
-3. The seeded task **"Quarterly Client Roadmap Review"** is set to **58 minutes from now**.
-4. The system will immediately detect the 55–60 minute window, play the audio chime, and display the notification banner!
-
-#### Method 2: Click the "Test 1-Hr Alert" Button in the Navbar
-1. In the top navbar, click **"Test 1-Hr Alert"**.
-2. Select **"Option 1: Add Real Task (Due in 57 mins)"** — this creates a task scheduled 57 minutes from now in the database.
-3. Or click **"Option 2: Direct Audio & Banner Test"** to immediately hear the chime and see the notification banner in action.
-
-#### Method 3: Use the Quick Preset in the "Add Task" Modal
-1. Click **"+ Add Task"**.
-2. Enter a task title.
-3. Under the due date picker, click the button **"Due in 57m (Trigger 1-Hr Alert)"**.
-4. Click **"Create Task"**. The alert will trigger right away.
-
----
-
-## Admin Portal
-
-The Django Administration portal has been customized for both **Tasks** and **Users**:
-
-- **URL:** `http://localhost:8000/admin/` (or click the **"Django Admin"** button in the React navbar when logged in as a staff user).
-- **Task Customizations:**
-  - Priority colored badges (Red = High, Amber = Medium, Green = Low).
-  - Status indicator badges (Completed, Overdue, Due in < 1 hr, Active).
-  - Filtering by completion status, priority, user, and deadline hierarchy.
-  - Search across title, description, and user email/username.
-  - Quick inline toggle for completion in the list view.
-- **User Customizations:**
-  - Displays total task count and active task count per user.
-  - Includes a direct **Todo Inline table** inside each user's edit view.
+The application checks active tasks every minute (or 30 seconds):
+1. **Window:** Detects incomplete tasks with deadlines **between 55 and 60 minutes away**.
+2. **Audio Chime:** Plays a 3-tone melodic alert chime via the Web Audio API.
+3. **In-App Urgent Banner:** Displays a glowing top alert banner with 1-click completion.
+4. **Browser Notifications:** Native HTML5 desktop notifications (click "Enable Alerts" in the navbar).
 
 ---
 
 ## API Endpoints Reference
 
-All endpoints are prefixed with `/api/`.
-
 ### Authentication
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/auth/register/` | Register new user; returns `{ token, user }` |
-| `POST` | `/api/auth/login/` | Authenticate; returns `{ token, user }` |
-| `POST` | `/api/auth/logout/` | Revoke current token |
-| `GET` | `/api/auth/user/` | Get current authenticated user details |
+| `POST` | `/api/auth/register/` | Register Personal or Organization account |
+| `POST` | `/api/auth/login/` | Sign in; returns `{ token, user }` |
+| `POST` | `/api/auth/logout/` | Revoke session token |
+| `GET` | `/api/auth/user/` | Retrieve current user profile and role |
 
-### Todos (Requires `Authorization: Token <token>`)
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/todos/` | List user's tasks (supports `?is_completed=false`, `?priority=High`, `?search=...`) |
-| `POST` | `/api/todos/` | Create new task for current user |
-| `GET` | `/api/todos/{id}/` | Retrieve single task |
-| `PATCH` | `/api/todos/{id}/` | Update task fields |
-| `DELETE` | `/api/todos/{id}/` | Delete task |
-| `POST` | `/api/todos/{id}/toggle/` | Toggle task completion status |
-| `GET` | `/api/todos/active/` | Get active (uncompleted) tasks sorted by deadline |
-| `GET` | `/api/todos/summary/` | Summary metrics (total, active, completed, high_priority) |
+### Organization Management & Multi-Tenancy
+| Method | Endpoint | Access Level | Description |
+|---|---|---|---|
+| `POST` | `/api/organization/invite/` | Org Admin | Invite employee with domain validation |
+| `GET` | `/api/organization/invite-info/` | Public | Validate invite token for onboarding screen |
+| `POST` | `/api/organization/accept-invite/` | Public | Activate employee account via invite token |
+| `GET` | `/api/organization/members/` | Org Supervisor/Admin | List team members with task metrics |
+| `PATCH` | `/api/organization/members/<id>/` | Org Admin | Update supervisor rights (`can_supervise`) |
+| `DELETE` | `/api/organization/members/<id>/` | Org Admin | Remove member from organization |
+| `GET` | `/api/organization/invitations/` | Org Admin | List pending invitations |
+| `DELETE` | `/api/organization/invitations/<id>/` | Org Admin | Revoke pending invitation |
+
+### Tasks (Scoped by Role & Account Type)
+| Method | Endpoint | Query Parameters | Description |
+|---|---|---|---|
+| `GET` | `/api/todos/` | `?is_completed=`, `?priority=`, `?employee_id=`, `?view=` | List tasks (Personal: private; Employee: own org tasks; Supervisor: org folder tasks) |
+| `POST` | `/api/todos/` | — | Create task (allows `assigned_user_id` for supervisors) |
+| `GET` | `/api/todos/<id>/` | — | Retrieve task details |
+| `PATCH` | `/api/todos/<id>/` | — | Edit task |
+| `DELETE` | `/api/todos/<id>/` | — | Delete task |
+| `POST` | `/api/todos/<id>/toggle/` | — | Toggle completion status |
+| `GET` | `/api/todos/summary/` | `?employee_id=`, `?view=` | Summary counters (total, active, completed, high_priority) |
 
 ---
 
 ## Running Automated Tests
 
-### Backend Unit Tests
-To run the automated Django test suite (covering registration, login, user task isolation, and completion toggling):
-```bash
-cd backend
+Run the full Django test suite verifying multi-tenancy isolation and RBAC:
+```powershell
+cd "Advance-TODO\backend"
 python manage.py test
-```
-
-### Frontend Build Test
-To test the production build of the React application:
-```bash
-cd frontend
-npm run build
 ```

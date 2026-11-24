@@ -1,20 +1,46 @@
-import React, { useState, useEffect } from 'react';
-import { X, Calendar, Clock, AlertTriangle, Check, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  X, 
+  Calendar, 
+  AlertTriangle, 
+  Sparkles, 
+  User, 
+  Check, 
+  ImagePlus, 
+  Trash2,
+  FileImage,
+  Flame,
+  Info
+} from 'lucide-react';
 import { toDateTimeLocalString } from '../utils/dateUtils';
 
-export default function TaskModal({ isOpen, onClose, onSave, taskToEdit }) {
+export default function TaskModal({ 
+  isOpen, 
+  onClose, 
+  onSave, 
+  taskToEdit, 
+  assignedMember,
+  orgMembers = [],
+  isOrgSupervisor = false 
+}) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [deadline, setDeadline] = useState('');
   const [priority, setPriority] = useState('Medium');
   const [isCompleted, setIsCompleted] = useState(false);
+  const [assignedUserId, setAssignedUserId] = useState('');
   const [error, setError] = useState('');
+
+  // Image attachment state (Max 1 image, purely optional)
+  const [image, setImage] = useState('');
+  const [imageFileName, setImageFileName] = useState('');
+  const [imageFileSize, setImageFileSize] = useState('');
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     if (taskToEdit) {
       setTitle(taskToEdit.title || '');
       setDescription(taskToEdit.description || '');
-      // Format deadline for datetime-local input
       if (taskToEdit.deadline) {
         setDeadline(toDateTimeLocalString(taskToEdit.deadline));
       } else {
@@ -22,17 +48,24 @@ export default function TaskModal({ isOpen, onClose, onSave, taskToEdit }) {
       }
       setPriority(taskToEdit.priority || 'Medium');
       setIsCompleted(taskToEdit.is_completed || false);
+      setAssignedUserId(taskToEdit.user || '');
+      setImage(taskToEdit.image || '');
+      setImageFileName(taskToEdit.image ? 'Attached Image' : '');
+      setImageFileSize('');
     } else {
-      // Default: 2 hours from now
       const defaultDate = new Date(Date.now() + 2 * 60 * 60 * 1000);
       setTitle('');
       setDescription('');
       setDeadline(toDateTimeLocalString(defaultDate));
       setPriority('Medium');
       setIsCompleted(false);
+      setAssignedUserId(assignedMember ? assignedMember.id : '');
+      setImage('');
+      setImageFileName('');
+      setImageFileSize('');
     }
     setError('');
-  }, [taskToEdit, isOpen]);
+  }, [taskToEdit, assignedMember, isOpen]);
 
   if (!isOpen) return null;
 
@@ -40,6 +73,36 @@ export default function TaskModal({ isOpen, onClose, onSave, taskToEdit }) {
   const setDeadlinePreset = (minutesFromNow) => {
     const target = new Date(Date.now() + minutesFromNow * 60 * 1000);
     setDeadline(toDateTimeLocalString(target));
+  };
+
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Check file size (max 5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Image file is too large (maximum 5MB). Please select a smaller image.');
+      return;
+    }
+
+    setError('');
+    setImageFileName(file.name);
+    setImageFileSize((file.size / 1024).toFixed(1) + ' KB');
+
+    const reader = new FileReader();
+    reader.onload = (uploadEvent) => {
+      setImage(uploadEvent.target.result); // Base64 data URL
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveImage = () => {
+    setImage('');
+    setImageFileName('');
+    setImageFileSize('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const handleSubmit = (e) => {
@@ -59,16 +122,26 @@ export default function TaskModal({ isOpen, onClose, onSave, taskToEdit }) {
       deadline: new Date(deadline).toISOString(),
       priority,
       is_completed: isCompleted,
+      image: image || null, // Optional 1 image
     };
+
+    if (assignedUserId) {
+      payload.assigned_user_id = assignedUserId;
+    }
 
     onSave(payload);
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-dialog modal-task-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>{taskToEdit ? 'Edit Task' : 'Create New Task'}</h3>
+          <div>
+            <h3>
+              {taskToEdit ? 'Edit Task' : (assignedMember ? `Assign Task to ${assignedMember.first_name || assignedMember.username}` : 'Create New Task')}
+            </h3>
+            <p className="modal-header-sub">Set details, urgency level, and optional image attachment</p>
+          </div>
           <button className="btn-close" onClick={onClose} aria-label="Close modal">
             <X size={20} />
           </button>
@@ -82,6 +155,31 @@ export default function TaskModal({ isOpen, onClose, onSave, taskToEdit }) {
         )}
 
         <form onSubmit={handleSubmit} className="task-form">
+          {/* Assigned Team Member (for Org Supervisors/Admins) */}
+          {isOrgSupervisor && orgMembers.length > 0 && !taskToEdit && (
+            <div className="form-group">
+              <label htmlFor="assignedUser">
+                Assignee (Employee Folder)
+              </label>
+              <div className="input-with-icon">
+                <User size={18} className="input-icon" />
+                <select 
+                  id="assignedUser"
+                  value={assignedUserId}
+                  onChange={(e) => setAssignedUserId(e.target.value)}
+                  className="role-select"
+                >
+                  <option value="">Myself (Current User)</option>
+                  {orgMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.first_name ? `${m.first_name} ${m.last_name} (${m.username})` : m.username} - {m.role}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           {/* Title */}
           <div className="form-group">
             <label htmlFor="task-title">
@@ -100,26 +198,34 @@ export default function TaskModal({ isOpen, onClose, onSave, taskToEdit }) {
 
           {/* Description */}
           <div className="form-group">
-            <label htmlFor="task-desc">Description (Optional)</label>
+            <label htmlFor="task-desc">Description</label>
             <textarea
               id="task-desc"
               rows={3}
-              placeholder="Add extra context, checklist, or instructions..."
+              placeholder="Add extra details, checklist items or requirements..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
 
-          {/* Deadline Date & Time Picker */}
+          {/* Deadline */}
           <div className="form-group">
-            <div className="label-with-presets">
+            <div className="label-with-hint">
               <label htmlFor="task-deadline">
                 Due Date & Time <span className="required">*</span>
               </label>
-              <span className="preset-hint">Quick Presets:</span>
+              <button
+                type="button"
+                className="btn-preset-chip"
+                onClick={() => setDeadlinePreset(57)}
+                title="Sets deadline to 57 minutes from now so the 1-hour alert triggers immediately"
+              >
+                <Sparkles size={13} className="text-amber-500" />
+                <span>Due in 57m (Trigger 1-Hr Alert)</span>
+              </button>
             </div>
-
-            <div className="datetime-input-wrapper">
+            <div className="input-with-icon">
+              <Calendar size={18} className="input-icon" />
               <input
                 id="task-deadline"
                 type="datetime-local"
@@ -128,82 +234,131 @@ export default function TaskModal({ isOpen, onClose, onSave, taskToEdit }) {
                 onChange={(e) => setDeadline(e.target.value)}
               />
             </div>
-
-            {/* Quick Presets */}
-            <div className="preset-buttons">
-              <button
-                type="button"
-                className="preset-btn alert-preset"
-                onClick={() => setDeadlinePreset(57)}
-                title="Sets deadline to 57 minutes from now - triggers the 1-Hour Alert system!"
-              >
-                <Sparkles size={13} />
-                <span>Due in 57m (Trigger 1-Hr Alert)</span>
-              </button>
-              <button
-                type="button"
-                className="preset-btn"
-                onClick={() => setDeadlinePreset(180)}
-              >
-                +3 Hours
-              </button>
-              <button
-                type="button"
-                className="preset-btn"
-                onClick={() => setDeadlinePreset(1440)}
-              >
-                Tomorrow
-              </button>
-              <button
-                type="button"
-                className="preset-btn"
-                onClick={() => setDeadlinePreset(7 * 1440)}
-              >
-                1 Week
-              </button>
-            </div>
+            <span className="input-help">
+              Browser alert chime & banner will activate 55-60 minutes before this deadline.
+            </span>
           </div>
 
-          {/* Priority Selector */}
+          {/* Modern Priority Selection Cards */}
           <div className="form-group">
-            <label>Priority Level</label>
-            <div className="priority-selector">
-              {[
-                { key: 'Low', label: 'Low', color: 'priority-low' },
-                { key: 'Medium', label: 'Medium', color: 'priority-medium' },
-                { key: 'High', label: 'High', color: 'priority-high' },
-              ].map((item) => (
-                <button
-                  type="button"
-                  key={item.key}
-                  className={`priority-choice ${item.color} ${
-                    priority === item.key ? 'selected' : ''
-                  }`}
-                  onClick={() => setPriority(item.key)}
-                >
-                  <span className="priority-dot"></span>
-                  <span>{item.label}</span>
-                  {priority === item.key && <Check size={14} className="check-mark" />}
-                </button>
-              ))}
+            <label className="form-label-title">Priority Level</label>
+            <div className="priority-cards-selector">
+              {/* Low Priority */}
+              <div 
+                className={`priority-select-card priority-card-low ${priority === 'Low' ? 'selected' : ''}`}
+                onClick={() => setPriority('Low')}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="priority-card-top">
+                  <span className="priority-card-dot dot-low"></span>
+                  <span className="priority-card-name">Low</span>
+                  {priority === 'Low' && <Check size={14} className="priority-check" />}
+                </div>
+                <span className="priority-card-desc">Flexible deadline</span>
+              </div>
+
+              {/* Medium Priority */}
+              <div 
+                className={`priority-select-card priority-card-medium ${priority === 'Medium' ? 'selected' : ''}`}
+                onClick={() => setPriority('Medium')}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="priority-card-top">
+                  <span className="priority-card-dot dot-medium"></span>
+                  <span className="priority-card-name">Medium</span>
+                  {priority === 'Medium' && <Check size={14} className="priority-check" />}
+                </div>
+                <span className="priority-card-desc">Standard urgency</span>
+              </div>
+
+              {/* High Priority */}
+              <div 
+                className={`priority-select-card priority-card-high ${priority === 'High' ? 'selected' : ''}`}
+                onClick={() => setPriority('High')}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="priority-card-top">
+                  <span className="priority-card-dot dot-high"></span>
+                  <span className="priority-card-name">High</span>
+                  {priority === 'High' && <Check size={14} className="priority-check" />}
+                </div>
+                <span className="priority-card-desc">Urgent alert</span>
+              </div>
             </div>
           </div>
 
-          {/* Completion status (if editing) */}
+          {/* Optional Image Upload (Max 1 Image) */}
+          <div className="form-group">
+            <div className="label-with-hint">
+              <label>Attachment Image (Optional)</label>
+              <span className="optional-tag">Max 1 Image</span>
+            </div>
+
+            {!image ? (
+              <div 
+                className="image-upload-dropzone"
+                onClick={() => fileInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+              >
+                <input 
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleImageChange}
+                  accept="image/png, image/jpeg, image/webp, image/gif"
+                  style={{ display: 'none' }}
+                />
+                <div className="upload-dropzone-content">
+                  <div className="upload-icon-circle">
+                    <ImagePlus size={20} />
+                  </div>
+                  <div>
+                    <span className="upload-main-text">Upload Image (Optional)</span>
+                    <span className="upload-sub-text">PNG, JPG, WEBP, or GIF up to 5MB</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="image-preview-card">
+                <div className="image-preview-thumb-wrap">
+                  <img src={image} alt="Task attachment preview" className="image-preview-thumb" />
+                </div>
+                <div className="image-preview-info">
+                  <span className="image-file-name">{imageFileName || 'Attached Image'}</span>
+                  {imageFileSize && <span className="image-file-size">{imageFileSize}</span>}
+                </div>
+                <button 
+                  type="button" 
+                  className="btn-remove-image" 
+                  onClick={handleRemoveImage}
+                  title="Remove attached image"
+                >
+                  <Trash2 size={15} />
+                  <span>Remove</span>
+                </button>
+              </div>
+            )}
+            <small className="form-hint">Upload is completely optional. You can create tasks with or without an image.</small>
+          </div>
+
+          {/* Completion Status (only on edit) */}
           {taskToEdit && (
-            <div className="form-checkbox-group">
-              <label className="checkbox-container">
+            <div className="form-group checkbox-group">
+              <label className="checkbox-label">
                 <input
                   type="checkbox"
                   checked={isCompleted}
                   onChange={(e) => setIsCompleted(e.target.checked)}
                 />
-                <span className="checkmark"></span>
-                <span>Mark as completed</span>
+                <span>Mark task as completed</span>
               </label>
             </div>
           )}
 
+          {/* Modal Actions */}
           <div className="modal-actions">
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               Cancel

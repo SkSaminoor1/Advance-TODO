@@ -46,9 +46,21 @@ async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    const errorMsg = (data && typeof data === 'object')
-      ? (data.detail || data.error || Object.values(data).flat().join(' '))
-      : 'An unexpected error occurred';
+    let errorMsg = 'An unexpected error occurred';
+    if (data && typeof data === 'object') {
+      if (data.detail) {
+        errorMsg = data.detail;
+      } else if (data.error) {
+        errorMsg = data.error;
+      } else {
+        const errors = [];
+        for (const [key, val] of Object.entries(data)) {
+          const valStr = Array.isArray(val) ? val.join(' ') : String(val);
+          errors.push(`${key !== 'non_field_errors' ? key + ': ' : ''}${valStr}`);
+        }
+        if (errors.length > 0) errorMsg = errors.join(' | ');
+      }
+    }
     const err = new Error(errorMsg);
     err.status = response.status;
     err.data = data;
@@ -70,10 +82,11 @@ export const api = {
     return res;
   },
 
-  register: async (username, email, password) => {
+  register: async (payload) => {
+    // payload: { username, email, password, account_type, org_name, org_domain, first_name, last_name }
     const res = await request('/auth/register/', {
       method: 'POST',
-      body: JSON.stringify({ username, email, password }),
+      body: JSON.stringify(payload),
     });
     setAuthToken(res.token);
     setStoredUser(res.user);
@@ -97,7 +110,58 @@ export const api = {
     return res.user;
   },
 
-  // Todos CRUD
+  // Multi-Tenancy & Organization Management
+  inviteEmployee: async (email, role = 'EMPLOYEE') => {
+    return request('/organization/invite/', {
+      method: 'POST',
+      body: JSON.stringify({ email, role }),
+    });
+  },
+
+  getInviteInfo: async (token) => {
+    return request(`/organization/invite-info/?token=${encodeURIComponent(token)}`);
+  },
+
+  acceptInvite: async (payload) => {
+    // payload: { token, username, password, first_name, last_name }
+    const res = await request('/organization/accept-invite/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    setAuthToken(res.token);
+    setStoredUser(res.user);
+    return res;
+  },
+
+  getOrgMembers: async () => {
+    return request('/organization/members/');
+  },
+
+  updateOrgMember: async (memberId, data) => {
+    // data: { can_supervise, role }
+    return request(`/organization/members/${memberId}/`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  removeOrgMember: async (memberId) => {
+    return request(`/organization/members/${memberId}/`, {
+      method: 'DELETE',
+    });
+  },
+
+  getOrgInvitations: async () => {
+    return request('/organization/invitations/');
+  },
+
+  revokeOrgInvitation: async (inviteId) => {
+    return request(`/organization/invitations/${inviteId}/`, {
+      method: 'DELETE',
+    });
+  },
+
+  // Todos CRUD & Scoped Queries
   getTodos: async (params = {}) => {
     const query = new URLSearchParams();
     if (params.is_completed !== undefined) {
@@ -109,16 +173,30 @@ export const api = {
     if (params.search) {
       query.set('search', params.search);
     }
+    if (params.employee_id) {
+      query.set('employee_id', params.employee_id);
+    }
+    if (params.view) {
+      query.set('view', params.view);
+    }
     const qs = query.toString() ? `?${query.toString()}` : '';
     return request(`/todos/${qs}`);
   },
 
-  getActiveTodos: async () => {
-    return request('/todos/active/');
+  getActiveTodos: async (params = {}) => {
+    const query = new URLSearchParams();
+    if (params.employee_id) query.set('employee_id', params.employee_id);
+    if (params.view) query.set('view', params.view);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return request(`/todos/active/${qs}`);
   },
 
-  getSummary: async () => {
-    return request('/todos/summary/');
+  getSummary: async (params = {}) => {
+    const query = new URLSearchParams();
+    if (params.employee_id) query.set('employee_id', params.employee_id);
+    if (params.view) query.set('view', params.view);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return request(`/todos/summary/${qs}`);
   },
 
   createTodo: async (todoData) => {
