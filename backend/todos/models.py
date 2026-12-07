@@ -241,3 +241,40 @@ class Todo(models.Model):
             return None
         delta = self.deadline - timezone.now()
         return round(delta.total_seconds() / 60)
+
+
+class OrganizationEmailSettings(models.Model):
+    organization = models.OneToOneField(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='email_settings',
+        help_text="Organization this mail provider configuration belongs to"
+    )
+    sender_email = models.EmailField(
+        help_text="Gmail / Google Workspace sender email address"
+    )
+    app_password = models.CharField(
+        max_length=255,
+        help_text="16-character Google App Password"
+    )
+    display_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text="Display name shown in outgoing reminder emails"
+    )
+    is_active = models.BooleanField(
+        default=True,
+        help_text="Whether automated deadline email reminders are active"
+    )
+    updated_at = models.DateTimeField(
+        auto_now=True
+    )
+
+    class Meta:
+        verbose_name = 'Organization Email Settings'
+        verbose_name_plural = 'Organization Email Settings'
+
+    def __str__(self):
+        status = 'Active' if self.is_active else 'Inactive'
+        return f"{self.organization.name} Mail Settings ({self.sender_email}) [{status}]"

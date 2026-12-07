@@ -12,6 +12,8 @@ from .views import (
     OrganizationMembersView,
     OrganizationMemberDetailView,
     OrganizationInvitationsView,
+    OrganizationEmailSettingsView,
+    OrganizationEmailTestConnectionView,
 )
 
 router = DefaultRouter()
@@ -32,6 +34,8 @@ urlpatterns = [
     path('organization/members/<int:pk>/', OrganizationMemberDetailView.as_view(), name='org_member_detail'),
     path('organization/invitations/', OrganizationInvitationsView.as_view(), name='org_invitations'),
     path('organization/invitations/<int:pk>/', OrganizationInvitationsView.as_view(), name='org_invitation_detail'),
+    path('organization/email-settings/', OrganizationEmailSettingsView.as_view(), name='org_email_settings'),
+    path('organization/email-settings/test-connection/', OrganizationEmailTestConnectionView.as_view(), name='org_email_test_connection'),
 
     # Todo CRUD and custom actions
     path('', include(router.urls)),

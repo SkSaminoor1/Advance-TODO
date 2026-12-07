@@ -226,3 +226,52 @@ class MultiTenancyTodoAPITestCase(TestCase):
         self.assertEqual(user_data['email'], 'newhire@acmeworks.com')
         self.assertEqual(user_data['profile']['organization']['name'], 'Acme Corp')
         self.assertEqual(user_data['profile']['role'], 'EMPLOYEE')
+
+
+    def test_email_settings_permissions_and_persistence(self):
+        """Only Owner/Supervisor can GET/POST email settings; password is masked and preserved."""
+        # Employee is forbidden
+        self.client.force_authenticate(user=self.employee)
+        emp_get = self.client.get('/api/organization/email-settings/')
+        self.assertEqual(emp_get.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Personal user is forbidden
+        self.client.force_authenticate(user=self.personal_user)
+        pers_get = self.client.get('/api/organization/email-settings/')
+        self.assertEqual(pers_get.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Supervisor gets pre-filled defaults before configuring
+        self.client.force_authenticate(user=self.supervisor)
+        sup_get = self.client.get('/api/organization/email-settings/')
+        self.assertEqual(sup_get.status_code, status.HTTP_200_OK)
+        self.assertFalse(sup_get.data['is_configured'])
+        self.assertEqual(sup_get.data['sender_email'], 'supervisor@acmeworks.com')
+        self.assertIn('supervisor@acmeworks.com', sup_get.data['display_name'])
+
+        # Owner saves settings with 16-char password (with spaces)
+        self.client.force_authenticate(user=self.owner)
+        save_resp = self.client.post('/api/organization/email-settings/', {
+            'sender_email': 'alerts@acmeworks.com',
+            'app_password': 'abcd efgh ijkl mnop',
+            'display_name': 'Acme TaskMaster',
+            'is_active': True,
+        }, format='json')
+        self.assertEqual(save_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(save_resp.data['is_configured'])
+        self.assertTrue(save_resp.data['has_app_password'])
+        self.assertNotIn('abcdefghijklmnop', save_resp.data['masked_app_password'])
+        self.assertTrue(save_resp.data['masked_app_password'].endswith('mnop'))
+
+        # Updating without changing masked password preserves the stored password
+        update_resp = self.client.post('/api/organization/email-settings/', {
+            'sender_email': 'alerts@acmeworks.com',
+            'app_password': save_resp.data['masked_app_password'],
+            'display_name': 'Acme Alerts Updated',
+            'is_active': False,
+        }, format='json')
+        self.assertEqual(update_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(update_resp.data['display_name'], 'Acme Alerts Updated')
+        self.assertFalse(update_resp.data['is_active'])
+        from .models import OrganizationEmailSettings
+        stored = OrganizationEmailSettings.objects.get(organization=self.org)
+        self.assertEqual(stored.app_password, 'abcdefghijklmnop')

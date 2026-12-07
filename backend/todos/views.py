@@ -2,6 +2,7 @@ import secrets
 from datetime import timedelta
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.core.mail import get_connection, EmailMessage
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import viewsets, permissions, status
@@ -10,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 
-from .models import Todo, Organization, UserProfile, OrganizationInvitation
+from .models import Todo, Organization, UserProfile, OrganizationInvitation, OrganizationEmailSettings
 from .serializers import (
     TodoSerializer,
     UserSerializer,
@@ -19,6 +20,8 @@ from .serializers import (
     OrganizationInvitationSerializer,
     AcceptInviteSerializer,
     MemberSummarySerializer,
+    OrganizationEmailSettingsSerializer,
+    mask_app_password,
 )
 
 
@@ -332,6 +335,163 @@ class OrganizationInvitationsView(APIView):
             return Response({'message': 'Invitation revoked.'})
         except OrganizationInvitation.DoesNotExist:
             return Response({'error': 'Invitation not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+
+def _is_masked_password(value):
+    if not value:
+        return True
+    return '•' in value or set(value) == {'*'}
+
+
+class OrganizationEmailSettingsView(APIView):
+    """GET/POST organization mail provider settings (Owner & active Supervisors only)."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _get_supervisor_org(self, request):
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        if profile.account_type != 'ORGANIZATION' or not profile.organization or not profile.is_org_supervisor:
+            return None
+        return profile.organization
+
+    def get(self, request):
+        org = self._get_supervisor_org(request)
+        if not org:
+            return Response(
+                {'error': 'Only Organization Owners and Supervisors can manage mail settings.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        settings_obj = OrganizationEmailSettings.objects.filter(organization=org).first()
+        if settings_obj:
+            data = OrganizationEmailSettingsSerializer(settings_obj).data
+            data['is_configured'] = True
+            return Response(data)
+
+        default_email = (request.user.email or '').strip()
+        default_display = f"TaskMaster ({default_email})" if default_email else "TaskMaster"
+        return Response({
+            'is_configured': False,
+            'organization': org.id,
+            'sender_email': default_email,
+            'masked_app_password': '',
+            'has_app_password': False,
+            'display_name': default_display,
+            'is_active': True,
+            'updated_at': None,
+        })
+
+    def post(self, request):
+        org = self._get_supervisor_org(request)
+        if not org:
+            return Response(
+                {'error': 'Only Organization Owners and Supervisors can manage mail settings.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        sender_email = (request.data.get('sender_email') or '').strip()
+        raw_password = (request.data.get('app_password') or '').replace(' ', '').strip()
+        display_name = (request.data.get('display_name') or '').strip()
+        is_active = request.data.get('is_active', True)
+        if isinstance(is_active, str):
+            is_active = is_active.lower() in ('true', '1', 'yes')
+        else:
+            is_active = bool(is_active)
+
+        if not sender_email:
+            return Response({'error': 'Sender email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        existing = OrganizationEmailSettings.objects.filter(organization=org).first()
+        if existing:
+            app_password = existing.app_password if _is_masked_password(raw_password) else raw_password
+            if not app_password:
+                return Response({'error': 'Google App Password is required.'}, status=status.HTTP_400_BAD_REQUEST)
+            existing.sender_email = sender_email
+            existing.app_password = app_password
+            existing.display_name = display_name or f"TaskMaster ({sender_email})"
+            existing.is_active = is_active
+            existing.save()
+            settings_obj = existing
+        else:
+            if not raw_password or _is_masked_password(raw_password):
+                return Response({'error': '16-character Google App Password is required.'}, status=status.HTTP_400_BAD_REQUEST)
+            settings_obj = OrganizationEmailSettings.objects.create(
+                organization=org,
+                sender_email=sender_email,
+                app_password=raw_password,
+                display_name=display_name or f"TaskMaster ({sender_email})",
+                is_active=is_active,
+            )
+
+        data = OrganizationEmailSettingsSerializer(settings_obj).data
+        data['is_configured'] = True
+        data['message'] = 'Mail provider settings saved and activated.' if settings_obj.is_active else 'Mail provider settings saved (automated reminders paused).'
+        return Response(data, status=status.HTTP_200_OK)
+
+
+class OrganizationEmailTestConnectionView(APIView):
+    """Test SMTP connection via smtp.gmail.com (port 587, TLS) by sending a test email."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        if profile.account_type != 'ORGANIZATION' or not profile.organization or not profile.is_org_supervisor:
+            return Response(
+                {'error': 'Only Organization Owners and Supervisors can test mail settings.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        org = profile.organization
+        existing = OrganizationEmailSettings.objects.filter(organization=org).first()
+
+        sender_email = (request.data.get('sender_email') or (existing.sender_email if existing else '') or '').strip()
+        raw_password = (request.data.get('app_password') or '').replace(' ', '').strip()
+        display_name = (request.data.get('display_name') or (existing.display_name if existing else '') or '').strip()
+
+        if _is_masked_password(raw_password):
+            app_password = existing.app_password if existing else ''
+        else:
+            app_password = raw_password
+
+        if not sender_email:
+            return Response({'error': 'Sender email is required to test connection.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not app_password:
+            return Response({'error': 'Google App Password is required to test connection.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        from_header = f"{display_name} <{sender_email}>" if display_name else sender_email
+
+        try:
+            connection = get_connection(
+                backend='django.core.mail.backends.smtp.EmailBackend',
+                host='smtp.gmail.com',
+                port=587,
+                username=sender_email,
+                password=app_password,
+                use_tls=True,
+                fail_silently=False,
+                timeout=15,
+            )
+            msg = EmailMessage(
+                subject=f"[TaskMaster] Test Email Connection - {org.name}",
+                body=(
+                    f"Hello,\n\n"
+                    f"Your TaskMaster mail provider connection for '{org.name}' is working properly!\n"
+                    f"Sender: {from_header}\n"
+                    f"SMTP Host: smtp.gmail.com:587 (TLS)\n"
+                ),
+                from_email=from_header,
+                to=[sender_email],
+                connection=connection,
+            )
+            msg.send(fail_silently=False)
+            return Response({
+                'success': True,
+                'message': f"Test email sent successfully to {sender_email} via smtp.gmail.com:587."
+            }, status=status.HTTP_200_OK)
+        except Exception as exc:
+            return Response({
+                'success': False,
+                'error': f"SMTP connection failed: {str(exc)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
 
 # --- Tasks ViewSet with Multi-Tenancy Scoping ---

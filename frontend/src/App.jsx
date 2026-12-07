@@ -8,6 +8,7 @@ import StatsOverview from './components/StatsOverview';
 import TestAlertModal from './components/TestAlertModal';
 import EmployeeWorkspaces from './components/EmployeeWorkspaces';
 import OrgManagementModal from './components/OrgManagementModal';
+import MailSettingsModal from './components/MailSettingsModal';
 import { api, getAuthToken, getStoredUser } from './api/client';
 import { playAlertChime } from './utils/sound';
 import { 
@@ -70,6 +71,7 @@ export default function App() {
   const [orgMembersList, setOrgMembersList] = useState([]);
   const [testModalOpen, setTestModalOpen] = useState(false);
   const [orgManagementOpen, setOrgManagementOpen] = useState(false);
+  const [mailSettingsOpen, setMailSettingsOpen] = useState(false);
 
   // 1-Hour Urgent notification state
   const [urgentTasks, setUrgentTasks] = useState([]);
@@ -342,6 +344,7 @@ export default function App() {
         onRequestNotificationPermission={requestNotificationPermission}
         onOpenTestAlert={() => setTestModalOpen(true)}
         onOpenOrgManagement={() => setOrgManagementOpen(true)}
+        onOpenMailSettings={() => setMailSettingsOpen(true)}
       />
 
       {/* Auth Modal (Login / Register / Onboarding Invite) */}
@@ -578,6 +581,15 @@ export default function App() {
           onTeamUpdated={() => {
             api.getOrgMembers().then(setOrgMembersList).catch(() => {});
           }}
+        />
+      )}
+
+      {/* Organization Mail Provider Settings Modal (Admin / Supervisor Only) */}
+      {isSupervisorOrAdmin && (
+        <MailSettingsModal
+          isOpen={mailSettingsOpen}
+          onClose={() => setMailSettingsOpen(false)}
+          user={user}
         />
       )}
 

@@ -161,6 +161,25 @@ export const api = {
     });
   },
 
+  // Organization Mail Provider Settings
+  getEmailSettings: async () => {
+    return request('/organization/email-settings/');
+  },
+
+  saveEmailSettings: async (payload) => {
+    return request('/organization/email-settings/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  testEmailConnection: async (payload) => {
+    return request('/organization/email-settings/test-connection/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   // Todos CRUD & Scoped Queries
   getTodos: async (params = {}) => {
     const query = new URLSearchParams();

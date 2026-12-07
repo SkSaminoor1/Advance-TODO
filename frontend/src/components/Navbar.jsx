@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   CheckCircle2, 
   Shield, 
@@ -9,7 +9,10 @@ import {
   Sparkles,
   ExternalLink,
   Building2,
-  Briefcase
+  Briefcase,
+  Settings,
+  ChevronDown,
+  Mail
 } from 'lucide-react';
 
 export default function Navbar({ 
@@ -18,11 +21,26 @@ export default function Navbar({
   notificationPermission, 
   onRequestNotificationPermission,
   onOpenTestAlert,
-  onOpenOrgManagement
+  onOpenOrgManagement,
+  onOpenMailSettings
 }) {
   const isOrg = user?.profile?.account_type === 'ORGANIZATION';
   const org = user?.profile?.organization;
   const isOwner = user?.profile?.role === 'OWNER';
+  const isSupervisorOrAdmin = isOrg && user?.profile?.is_org_supervisor;
+
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   return (
     <header className="navbar">
@@ -104,36 +122,91 @@ export default function Navbar({
             </a>
           )}
 
-          {/* User info & Logout */}
+          {/* User info & Profile Menu */}
           {user && (
-            <div className="user-profile-menu">
-              <div className="user-pill">
-                <div className="user-avatar">
-                  <User size={14} />
-                </div>
-                <div className="user-text-meta">
-                  <span className="user-name">
-                    {user.first_name ? `${user.first_name} ${user.last_name}` : user.username}
-                  </span>
-                  {isOrg ? (
-                    <span className={`user-role-label ${user.profile?.role?.toLowerCase()}`}>
-                      {user.profile?.role === 'OWNER' && 'Owner'}
-                      {user.profile?.role === 'SUPERVISOR' && 'Supervisor'}
-                      {user.profile?.role === 'EMPLOYEE' && 'Employee'}
-                    </span>
-                  ) : (
-                    <span className="user-role-label personal">Personal</span>
+            <div className="user-profile-menu" ref={profileMenuRef}>
+              {isSupervisorOrAdmin ? (
+                <div className="profile-dropdown-wrapper">
+                  <button
+                    type="button"
+                    className="user-pill user-pill-btn"
+                    onClick={() => setProfileMenuOpen((prev) => !prev)}
+                    title="Profile & Settings"
+                  >
+                    <div className="user-avatar">
+                      <User size={14} />
+                    </div>
+                    <div className="user-text-meta">
+                      <span className="user-name">
+                        {user.first_name ? `${user.first_name} ${user.last_name}` : user.username}
+                      </span>
+                      <span className={`user-role-label ${user.profile?.role?.toLowerCase()}`}>
+                        {user.profile?.role === 'OWNER' && 'Owner'}
+                        {user.profile?.role === 'SUPERVISOR' && 'Supervisor'}
+                        {user.profile?.role === 'EMPLOYEE' && 'Employee'}
+                      </span>
+                    </div>
+                    <ChevronDown size={14} className="profile-chevron" />
+                  </button>
+
+                  {profileMenuOpen && (
+                    <div className="profile-dropdown-menu">
+                      <button
+                        type="button"
+                        className="profile-dropdown-item"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          if (onOpenMailSettings) onOpenMailSettings();
+                        }}
+                      >
+                        <Mail size={15} />
+                        <span>Settings / Mail Provider</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="profile-dropdown-item danger"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          onLogout();
+                        }}
+                      >
+                        <LogOut size={15} />
+                        <span>Log out</span>
+                      </button>
+                    </div>
                   )}
                 </div>
-              </div>
+              ) : (
+                <>
+                  <div className="user-pill">
+                    <div className="user-avatar">
+                      <User size={14} />
+                    </div>
+                    <div className="user-text-meta">
+                      <span className="user-name">
+                        {user.first_name ? `${user.first_name} ${user.last_name}` : user.username}
+                      </span>
+                      {isOrg ? (
+                        <span className={`user-role-label ${user.profile?.role?.toLowerCase()}`}>
+                          {user.profile?.role === 'OWNER' && 'Owner'}
+                          {user.profile?.role === 'SUPERVISOR' && 'Supervisor'}
+                          {user.profile?.role === 'EMPLOYEE' && 'Employee'}
+                        </span>
+                      ) : (
+                        <span className="user-role-label personal">Personal</span>
+                      )}
+                    </div>
+                  </div>
 
-              <button 
-                className="btn-icon logout-btn" 
-                onClick={onLogout}
-                title="Log out of session"
-              >
-                <LogOut size={16} />
-              </button>
+                  <button 
+                    className="btn-icon logout-btn" 
+                    onClick={onLogout}
+                    title="Log out of session"
+                  >
+                    <LogOut size={16} />
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>

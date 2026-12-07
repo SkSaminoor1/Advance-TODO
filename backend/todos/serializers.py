@@ -4,7 +4,7 @@ from django.utils import timezone
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
-from .models import Todo, Organization, UserProfile, OrganizationInvitation
+from .models import Todo, Organization, UserProfile, OrganizationInvitation, OrganizationEmailSettings
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
@@ -271,6 +271,39 @@ class TodoSerializer(serializers.ModelSerializer):
             'is_overdue',
             'minutes_until_deadline',
         ]
+
+
+def mask_app_password(password):
+    if not password:
+        return ''
+    if len(password) <= 4:
+        return '•' * len(password)
+    return ('•' * 12) + password[-4:]
+
+
+class OrganizationEmailSettingsSerializer(serializers.ModelSerializer):
+    masked_app_password = serializers.SerializerMethodField()
+    has_app_password = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrganizationEmailSettings
+        fields = [
+            'id',
+            'organization',
+            'sender_email',
+            'masked_app_password',
+            'has_app_password',
+            'display_name',
+            'is_active',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'organization', 'masked_app_password', 'has_app_password', 'updated_at']
+
+    def get_masked_app_password(self, obj):
+        return mask_app_password(obj.app_password)
+
+    def get_has_app_password(self, obj):
+        return bool(obj.app_password)
         read_only_fields = [
             'id',
             'user',
@@ -284,3 +317,36 @@ class TodoSerializer(serializers.ModelSerializer):
             'is_overdue',
             'minutes_until_deadline',
         ]
+
+
+def mask_app_password(password):
+    if not password:
+        return ''
+    if len(password) <= 4:
+        return '•' * len(password)
+    return ('•' * 12) + password[-4:]
+
+
+class OrganizationEmailSettingsSerializer(serializers.ModelSerializer):
+    masked_app_password = serializers.SerializerMethodField()
+    has_app_password = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrganizationEmailSettings
+        fields = [
+            'id',
+            'organization',
+            'sender_email',
+            'masked_app_password',
+            'has_app_password',
+            'display_name',
+            'is_active',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'organization', 'masked_app_password', 'has_app_password', 'updated_at']
+
+    def get_masked_app_password(self, obj):
+        return mask_app_password(obj.app_password)
+
+    def get_has_app_password(self, obj):
+        return bool(obj.app_password)
