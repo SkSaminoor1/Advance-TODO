@@ -5,9 +5,13 @@ import TaskModal from './components/TaskModal';
 import TaskCard from './components/TaskCard';
 import NotificationBanner from './components/NotificationBanner';
 import StatsOverview from './components/StatsOverview';
-import TestAlertModal from './components/TestAlertModal';
 import EmployeeWorkspaces from './components/EmployeeWorkspaces';
 import OrgManagementModal from './components/OrgManagementModal';
+import MailSettingsModal from './components/MailSettingsModal';
+import CompleteTaskModal from './components/CompleteTaskModal';
+import AuditLogView from './components/AuditLogView';
+import ProjectFolders from './components/ProjectFolders';
+import SuperAdminPanel from './components/SuperAdminPanel';
 import { api, getAuthToken, getStoredUser } from './api/client';
 import { playAlertChime } from './utils/sound';
 import { 
@@ -16,7 +20,9 @@ import {
   Filter, 
   Inbox,
   FolderOpen,
-  LayoutDashboard
+  LayoutDashboard,
+  ClipboardList,
+  FolderKanban
 } from 'lucide-react';
 import './App.css';
 
@@ -67,36 +73,59 @@ export default function App() {
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [taskToEdit, setTaskToEdit] = useState(null);
   const [assignedMemberForTask, setAssignedMemberForTask] = useState(null);
+  const [projectForTask, setProjectForTask] = useState(null);
   const [orgMembersList, setOrgMembersList] = useState([]);
-  const [testModalOpen, setTestModalOpen] = useState(false);
+  const [projectsList, setProjectsList] = useState([]);
   const [orgManagementOpen, setOrgManagementOpen] = useState(false);
+  const [mailSettingsOpen, setMailSettingsOpen] = useState(false);
+  const [taskToComplete, setTaskToComplete] = useState(null);
+  const [workspaceRefreshKey, setWorkspaceRefreshKey] = useState(0);
 
-  // 1-Hour Urgent notification state
+  // In-app notifications state
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // 1-Hour Urgent notification state (in-app banner)
   const [urgentTasks, setUrgentTasks] = useState([]);
-  const [notificationPermission, setNotificationPermission] = useState(
-    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'denied'
-  );
 
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
 
   const isSupervisorOrAdmin = user?.profile?.is_org_supervisor;
+  const isOrgAdmin = Boolean(user?.profile?.is_org_admin);
+  const isOrgAccount = user?.profile?.account_type === 'ORGANIZATION';
+  const isSuperUser = Boolean(user?.is_superuser);
 
-  // Request browser notification permission
-  const requestNotificationPermission = async () => {
-    if ('Notification' in window) {
-      try {
-        const perm = await Notification.requestPermission();
-        setNotificationPermission(perm);
-        if (perm === 'granted') {
-          playAlertChime();
-          new Notification('TaskMaster Alerts Enabled', {
-            body: 'You will receive notifications for tasks due in 55-60 minutes!',
-          });
-        }
-      } catch (e) {
-        console.warn('Error requesting notification permission:', e);
-      }
+  const fetchNotifications = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const data = await api.getNotifications();
+      setNotifications(data.notifications || []);
+      setUnreadCount(data.unread_count || 0);
+    } catch {
+      // Ignore background polling errors
+    }
+  }, [isAuthenticated]);
+
+  const handleMarkNotificationRead = async (id) => {
+    try {
+      await api.markNotificationRead(id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+    } catch (err) {
+      console.error('Failed to mark notification read:', err);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await api.markAllNotificationsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      setUnreadCount(0);
+    } catch (err) {
+      console.error('Failed to mark all notifications read:', err);
     }
   };
 
@@ -178,8 +207,15 @@ export default function App() {
         .then((currUser) => {
           setUser(currUser);
           fetchTasks();
+          fetchNotifications();
+          if (currUser?.is_superuser) {
+            setMainView('superadmin_panel');
+          }
           if (currUser?.profile?.is_org_supervisor) {
             api.getOrgMembers().then(setOrgMembersList).catch(() => {});
+          }
+          if (currUser?.profile?.account_type === 'ORGANIZATION') {
+            api.getProjects().then(setProjectsList).catch(() => {});
           }
         })
         .catch(() => {
@@ -188,30 +224,31 @@ export default function App() {
     }
   }, [isAuthenticated]);
 
-  // Periodic 30-sec check for 1-hour deadlines
+  // Periodic 30-sec check for 1-hour deadlines and in-app notifications
   useEffect(() => {
     if (!isAuthenticated) return;
 
     const interval = setInterval(() => {
       checkOneHourDeadlines(tasksRef.current);
+      fetchNotifications();
     }, 30000);
 
     return () => clearInterval(interval);
-  }, [isAuthenticated, checkOneHourDeadlines]);
+  }, [isAuthenticated, checkOneHourDeadlines, fetchNotifications]);
 
   // Auth handlers
   const handleLoginSuccess = (userData) => {
     setUser(userData);
     setIsAuthenticated(true);
     setInviteToken('');
+    if (userData?.is_superuser) {
+      setMainView('superadmin_panel');
+    } else {
+      setMainView('my_tasks');
+    }
     // Clean URL if invite token was in query params
     if (window.history.replaceState) {
       window.history.replaceState({}, document.title, window.location.pathname);
-    }
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().then((perm) => {
-        setNotificationPermission(perm);
-      });
     }
   };
 
@@ -221,6 +258,8 @@ export default function App() {
     setIsAuthenticated(false);
     setTasks([]);
     setUrgentTasks([]);
+    setNotifications([]);
+    setUnreadCount(0);
     setMainView('my_tasks');
   };
 
@@ -240,23 +279,44 @@ export default function App() {
       setTaskModalOpen(false);
       setTaskToEdit(null);
       setAssignedMemberForTask(null);
+      setProjectForTask(null);
+      setWorkspaceRefreshKey((k) => k + 1);
       setTimeout(() => checkOneHourDeadlines(tasksRef.current), 200);
+      fetchNotifications();
     } catch (err) {
       alert(`Error saving task: ${err.message}`);
     }
   };
 
-  const handleToggleComplete = async (taskId) => {
+  const handleToggleComplete = async (taskOrId) => {
+    const taskObj = typeof taskOrId === 'object' ? taskOrId : tasks.find((t) => t.id === taskOrId);
+    if (taskObj && !taskObj.is_completed) {
+      setTaskToComplete(taskObj);
+      return;
+    }
+
+    const taskId = typeof taskOrId === 'object' ? taskOrId.id : taskOrId;
     try {
       const updated = await api.toggleComplete(taskId);
       setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       if (updated.is_completed) {
         setUrgentTasks((prev) => prev.filter((t) => t.id !== taskId));
       }
+      setWorkspaceRefreshKey((k) => k + 1);
       return updated;
     } catch (err) {
       alert(`Failed to update status: ${err.message}`);
     }
+  };
+
+  const handleConfirmComplete = async (taskId, proofFile = null) => {
+    const updated = await api.toggleComplete(taskId, proofFile);
+    setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    if (updated.is_completed) {
+      setUrgentTasks((prev) => prev.filter((t) => t.id !== taskId));
+    }
+    setWorkspaceRefreshKey((k) => k + 1);
+    return updated;
   };
 
   const handleDeleteTask = async (taskId, taskTitle) => {
@@ -270,9 +330,10 @@ export default function App() {
     }
   };
 
-  const handleOpenAddTask = (assignedMember = null) => {
+  const handleOpenAddTask = (assignedMember = null, project = null) => {
     setTaskToEdit(null);
     setAssignedMemberForTask(assignedMember);
+    setProjectForTask(project);
     setTaskModalOpen(true);
   };
 
@@ -280,42 +341,6 @@ export default function App() {
     setTaskToEdit(task);
     setAssignedMemberForTask(null);
     setTaskModalOpen(true);
-  };
-
-  // Test 1-hr task creator
-  const handleCreateTestTask = async () => {
-    const deadline57m = new Date(Date.now() + 57 * 60 * 1000).toISOString();
-    const testPayload = {
-      title: `⚡ 1-Hour Alert Test (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`,
-      description: 'Automatically created to test the 55-60 minute deadline alert system.',
-      deadline: deadline57m,
-      priority: 'High',
-      is_completed: false,
-    };
-
-    const notified = getStoredNotifiedIds();
-    storeNotifiedIds(notified);
-
-    const created = await api.createTodo(testPayload);
-    const updatedTasks = [created, ...tasks];
-    setTasks(updatedTasks);
-    checkOneHourDeadlines(updatedTasks);
-  };
-
-  const handleTriggerSimulatedAlert = () => {
-    const dummy = {
-      id: 999999,
-      title: '⚡ Simulated Urgent Task Alert',
-      deadline: new Date(Date.now() + 58 * 60 * 1000).toISOString(),
-      priority: 'High',
-      minutesLeft: 58,
-    };
-    setUrgentTasks([dummy]);
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification('⚠️ 1-Hour Deadline: Simulated Urgent Task Alert', {
-        body: 'Your task "Simulated Urgent Task Alert" is due in 58 minutes!',
-      });
-    }
   };
 
   // Filter tasks for personal view
@@ -338,10 +363,16 @@ export default function App() {
       <Navbar
         user={user}
         onLogout={handleLogout}
-        notificationPermission={notificationPermission}
-        onRequestNotificationPermission={requestNotificationPermission}
-        onOpenTestAlert={() => setTestModalOpen(true)}
         onOpenOrgManagement={() => setOrgManagementOpen(true)}
+        onOpenMailSettings={() => setMailSettingsOpen(true)}
+        isSuperAdminView={mainView === 'superadmin_panel'}
+        onToggleSuperAdmin={() =>
+          setMainView((prev) => (prev === 'superadmin_panel' ? 'my_tasks' : 'superadmin_panel'))
+        }
+        notifications={notifications}
+        unreadCount={unreadCount}
+        onMarkNotificationRead={handleMarkNotificationRead}
+        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       />
 
       {/* Auth Modal (Login / Register / Onboarding Invite) */}
@@ -365,8 +396,8 @@ export default function App() {
           )}
 
           <div className="content-container">
-            {/* View Switcher for Organization Supervisors & Admins */}
-            {isSupervisorOrAdmin && (
+            {/* View Switcher for Organization Users */}
+            {isOrgAccount && (
               <div className="view-mode-tabs">
                 <button
                   type="button"
@@ -376,26 +407,63 @@ export default function App() {
                   <LayoutDashboard size={18} />
                   <span>My Tasks Dashboard</span>
                 </button>
+                {isSupervisorOrAdmin && (
+                  <button
+                    type="button"
+                    className={`view-tab ${mainView === 'employee_workspaces' ? 'active' : ''}`}
+                    onClick={() => setMainView('employee_workspaces')}
+                  >
+                    <FolderOpen size={18} />
+                    <span>Employee Workspaces / Folders</span>
+                    <span className="view-tab-tag">Supervisor View</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={`view-tab ${mainView === 'employee_workspaces' ? 'active' : ''}`}
-                  onClick={() => setMainView('employee_workspaces')}
+                  className={`view-tab ${mainView === 'project_folders' ? 'active' : ''}`}
+                  onClick={() => setMainView('project_folders')}
                 >
-                  <FolderOpen size={18} />
-                  <span>Employee Workspaces / Folders</span>
-                  <span className="view-tab-tag">Supervisor View</span>
+                  <FolderKanban size={18} />
+                  <span>Project Folders</span>
                 </button>
+                {isOrgAdmin && (
+                  <button
+                    type="button"
+                    className={`view-tab ${mainView === 'audit_logs' ? 'active' : ''}`}
+                    onClick={() => setMainView('audit_logs')}
+                  >
+                    <ClipboardList size={18} />
+                    <span>Audit Logs</span>
+                    <span className="view-tab-tag">Admin Only</span>
+                  </button>
+                )}
               </div>
             )}
 
-            {/* TAB 1: EMPLOYEE WORKSPACES HIERARCHY */}
-            {isSupervisorOrAdmin && mainView === 'employee_workspaces' ? (
+            {/* TAB 0: PRODUCT OWNER / SUPERADMIN PANEL */}
+            {isSuperUser && mainView === 'superadmin_panel' ? (
+              <SuperAdminPanel onBackToMyTasks={() => setMainView('my_tasks')} />
+            ) : isOrgAdmin && mainView === 'audit_logs' ? (
+              <AuditLogView />
+            ) : isOrgAccount && mainView === 'project_folders' ? (
+              <ProjectFolders
+                user={user}
+                orgMembers={orgMembersList}
+                onAddTaskForProject={(project, member) => handleOpenAddTask(member || null, project)}
+                onEditTask={handleOpenEditTask}
+                onToggleComplete={handleToggleComplete}
+                onDeleteTask={handleDeleteTask}
+                onNotificationRefresh={fetchNotifications}
+                refreshKey={workspaceRefreshKey}
+              />
+            ) : isSupervisorOrAdmin && mainView === 'employee_workspaces' ? (
               <EmployeeWorkspaces
                 user={user}
                 onAddTaskForEmployee={(member) => handleOpenAddTask(member)}
                 onEditTask={handleOpenEditTask}
                 onToggleComplete={handleToggleComplete}
                 onDeleteTask={handleDeleteTask}
+                refreshKey={workspaceRefreshKey}
               />
             ) : (
               /* TAB 2: MY PERSONAL / INDIVIDUAL TASKS DASHBOARD */
@@ -540,7 +608,7 @@ export default function App() {
                           key={task.id}
                           task={task}
                           onEdit={() => handleOpenEditTask(task)}
-                          onToggleComplete={() => handleToggleComplete(task.id)}
+                          onToggleComplete={() => handleToggleComplete(task)}
                           onDelete={() => handleDeleteTask(task.id, task.title)}
                           isUrgent={isUrgent}
                         />
@@ -561,12 +629,16 @@ export default function App() {
           setTaskModalOpen(false);
           setTaskToEdit(null);
           setAssignedMemberForTask(null);
+          setProjectForTask(null);
         }}
         onSave={handleSaveTask}
         taskToEdit={taskToEdit}
         assignedMember={assignedMemberForTask}
+        initialProject={projectForTask}
+        projects={projectsList}
         orgMembers={orgMembersList}
         isOrgSupervisor={isSupervisorOrAdmin}
+        isOrgAccount={isOrgAccount}
       />
 
       {/* Organization Management Modal (Admin / Owner Only) */}
@@ -581,14 +653,22 @@ export default function App() {
         />
       )}
 
-      {/* Test Alert Modal */}
-      <TestAlertModal
-        isOpen={testModalOpen}
-        onClose={() => setTestModalOpen(false)}
-        onCreateTestTask={handleCreateTestTask}
-        onTriggerSimulatedAlert={handleTriggerSimulatedAlert}
-        notificationPermission={notificationPermission}
-        onRequestNotificationPermission={requestNotificationPermission}
+      {/* Organization Mail Provider Settings Modal (Admin / Supervisor Only) */}
+      {isSupervisorOrAdmin && (
+        <MailSettingsModal
+          key={`${user?.id || 'anon'}-${user?.profile?.organization?.id || 'no-org'}`}
+          isOpen={mailSettingsOpen}
+          onClose={() => setMailSettingsOpen(false)}
+          user={user}
+        />
+      )}
+
+      {/* Complete Task Confirmation & Proof-of-Work Modal */}
+      <CompleteTaskModal
+        isOpen={Boolean(taskToComplete)}
+        onClose={() => setTaskToComplete(null)}
+        onConfirm={handleConfirmComplete}
+        task={taskToComplete}
       />
     </div>
   );

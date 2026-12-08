@@ -2,6 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
     TodoViewSet,
+    ProjectViewSet,
     RegisterView,
     LoginView,
     LogoutView,
@@ -12,10 +13,18 @@ from .views import (
     OrganizationMembersView,
     OrganizationMemberDetailView,
     OrganizationInvitationsView,
+    OrganizationEmailSettingsView,
+    OrganizationEmailTestConnectionView,
+    OrganizationAuditLogsView,
+    NotificationListView,
+    NotificationMarkReadView,
+    NotificationMarkAllReadView,
+    SuperAdminOverviewView,
 )
 
 router = DefaultRouter()
 router.register(r'todos', TodoViewSet, basename='todo')
+router.register(r'projects', ProjectViewSet, basename='project')
 
 urlpatterns = [
     # Auth endpoints
@@ -32,6 +41,17 @@ urlpatterns = [
     path('organization/members/<int:pk>/', OrganizationMemberDetailView.as_view(), name='org_member_detail'),
     path('organization/invitations/', OrganizationInvitationsView.as_view(), name='org_invitations'),
     path('organization/invitations/<int:pk>/', OrganizationInvitationsView.as_view(), name='org_invitation_detail'),
+    path('organization/email-settings/', OrganizationEmailSettingsView.as_view(), name='org_email_settings'),
+    path('organization/email-settings/test-connection/', OrganizationEmailTestConnectionView.as_view(), name='org_email_test_connection'),
+    path('organization/audit-logs/', OrganizationAuditLogsView.as_view(), name='org_audit_logs'),
+
+    # In-App Notifications
+    path('notifications/', NotificationListView.as_view(), name='notifications_list'),
+    path('notifications/read-all/', NotificationMarkAllReadView.as_view(), name='notifications_read_all'),
+    path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view(), name='notification_mark_read'),
+
+    # Product Owner / SuperAdmin Platform Analytics
+    path('superadmin/overview/', SuperAdminOverviewView.as_view(), name='superadmin_overview'),
 
     # Todo CRUD and custom actions
     path('', include(router.urls)),

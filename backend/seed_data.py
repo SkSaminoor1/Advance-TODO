@@ -12,20 +12,20 @@ from todos.models import Todo, Organization, UserProfile
 def seed():
     now = timezone.now()
 
-    # 1. Admin / Organization Owner (Acme Corporation)
+    # 1. Admin / Organization Owner (Acme Corporation) - customer org owner, NOT platform superuser
     admin_user, _ = User.objects.get_or_create(
         username='admin',
         defaults={
             'email': 'admin@acmeworks.com',
             'first_name': 'Alexander',
             'last_name': 'Pierce',
-            'is_staff': True,
-            'is_superuser': True,
+            'is_staff': False,
+            'is_superuser': False,
         }
     )
     admin_user.set_password('admin123')
-    admin_user.is_staff = True
-    admin_user.is_superuser = True
+    admin_user.is_staff = False
+    admin_user.is_superuser = False
     admin_user.email = 'admin@acmeworks.com'
     admin_user.first_name = 'Alexander'
     admin_user.last_name = 'Pierce'
@@ -199,10 +199,37 @@ def seed():
     )
 
     print("Successfully seeded users and demo tasks:")
+    print(" - Product Owner (SuperAdmin): superadmin / super123 (Platform-level)")
     print(" - Admin (Owner): admin / admin123 (Acme Corporation)")
     print(" - Supervisor: sarah_manager / sarah123 (Acme Corporation)")
     print(" - Employee: marcus_dev / marcus123 (Acme Corporation)")
     print(" - Personal User: john_doe / john123 (Private Workspace)")
+
+    # 5. Dedicated Product Owner / SuperAdmin (platform-level, not tied to any customer org)
+    super_user, _ = User.objects.get_or_create(
+        username='superadmin',
+        defaults={
+            'email': 'owner@befortym.com',
+            'first_name': 'BeforTym',
+            'last_name': 'SuperAdmin',
+            'is_staff': True,
+            'is_superuser': True,
+        }
+    )
+    super_user.set_password('super123')
+    super_user.email = 'owner@befortym.com'
+    super_user.first_name = 'BeforTym'
+    super_user.last_name = 'SuperAdmin'
+    super_user.is_staff = True
+    super_user.is_superuser = True
+    super_user.save()
+
+    super_profile, _ = UserProfile.objects.get_or_create(user=super_user)
+    super_profile.account_type = 'PERSONAL'
+    super_profile.organization = None
+    super_profile.role = None
+    super_profile.can_supervise = False
+    super_profile.save()
 
 if __name__ == '__main__':
     seed()

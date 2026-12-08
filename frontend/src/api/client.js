@@ -19,8 +19,9 @@ export const removeStoredUser = () => localStorage.removeItem('todo_user');
 
 async function request(endpoint, options = {}) {
   const token = getAuthToken();
+  const isFormData = options.body instanceof FormData;
   const headers = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers || {}),
   };
 
@@ -161,6 +162,43 @@ export const api = {
     });
   },
 
+  // Organization Mail Provider Settings
+  getEmailSettings: async () => {
+    return request('/organization/email-settings/');
+  },
+
+  saveEmailSettings: async (payload) => {
+    return request('/organization/email-settings/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteEmailSettings: async () => {
+    return request('/organization/email-settings/', {
+      method: 'DELETE',
+    });
+  },
+
+  testEmailConnection: async (payload) => {
+    return request('/organization/email-settings/test-connection/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getAuditLogs: async (params = {}) => {
+    const query = new URLSearchParams();
+    if (params.action && params.action !== 'ALL') {
+      query.set('action', params.action);
+    }
+    if (params.search) {
+      query.set('search', params.search);
+    }
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return request(`/organization/audit-logs/${qs}`);
+  },
+
   // Todos CRUD & Scoped Queries
   getTodos: async (params = {}) => {
     const query = new URLSearchParams();
@@ -178,6 +216,9 @@ export const api = {
     }
     if (params.view) {
       query.set('view', params.view);
+    }
+    if (params.project_id) {
+      query.set('project_id', params.project_id);
     }
     const qs = query.toString() ? `?${query.toString()}` : '';
     return request(`/todos/${qs}`);
@@ -213,7 +254,15 @@ export const api = {
     });
   },
 
-  toggleComplete: async (id) => {
+  toggleComplete: async (id, proofFile = null) => {
+    if (proofFile) {
+      const formData = new FormData();
+      formData.append('completion_proof_image', proofFile);
+      return request(`/todos/${id}/toggle/`, {
+        method: 'POST',
+        body: formData,
+      });
+    }
     return request(`/todos/${id}/toggle/`, {
       method: 'POST',
     });
@@ -223,5 +272,86 @@ export const api = {
     return request(`/todos/${id}/`, {
       method: 'DELETE',
     });
+  },
+
+  sendTaskReminder: async (id) => {
+    return request(`/todos/${id}/send-reminder/`, {
+      method: 'POST',
+    });
+  },
+
+  // In-App Notifications
+  getNotifications: async () => {
+    return request('/notifications/');
+  },
+
+  markNotificationRead: async (id) => {
+    return request(`/notifications/${id}/read/`, {
+      method: 'POST',
+    });
+  },
+
+  markAllNotificationsRead: async () => {
+    return request('/notifications/read-all/', {
+      method: 'POST',
+    });
+  },
+
+  // Project Folders & Multi-Sheet Excel Export
+  getProjects: async () => {
+    return request('/projects/');
+  },
+
+  createProject: async (payload) => {
+    return request('/projects/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteProject: async (id) => {
+    return request(`/projects/${id}/`, {
+      method: 'DELETE',
+    });
+  },
+
+  addProjectMember: async (projectId, userId) => {
+    return request(`/projects/${projectId}/add-member/`, {
+      method: 'POST',
+      body: JSON.stringify({ user_id: userId }),
+    });
+  },
+
+  removeProjectMember: async (projectId, userId) => {
+    return request(`/projects/${projectId}/remove-member/`, {
+      method: 'POST',
+      body: JSON.stringify({ user_id: userId }),
+    });
+  },
+
+  exportProjectExcel: async (projectId, projectName = 'Project') => {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE}/projects/${projectId}/export-excel/`, {
+      method: 'GET',
+      headers: token ? { Authorization: `Token ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error('Failed to export Excel workbook.');
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = (projectName || 'Project').replace(/[^a-zA-Z0-9_-]/g, '_');
+    a.download = `${safeName}_Tasks.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
+  // Product Owner / SuperAdmin Overview
+  getSuperAdminOverview: async () => {
+    return request('/superadmin/overview/');
   },
 };

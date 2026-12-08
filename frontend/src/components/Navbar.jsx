@@ -1,39 +1,67 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   CheckCircle2, 
   Shield, 
-  Bell, 
-  BellRing, 
   LogOut, 
   User, 
-  Sparkles,
   ExternalLink,
   Building2,
-  Briefcase
+  Briefcase,
+  ChevronDown,
+  Mail,
+  Crown
 } from 'lucide-react';
+import NotificationBell from './NotificationBell';
+import BeforTymLogo from './BeforTymLogo';
 
 export default function Navbar({ 
   user, 
   onLogout, 
-  notificationPermission, 
-  onRequestNotificationPermission,
-  onOpenTestAlert,
-  onOpenOrgManagement
+  onOpenOrgManagement,
+  onOpenMailSettings,
+  onToggleSuperAdmin,
+  isSuperAdminView = false,
+  notifications = [],
+  unreadCount = 0,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead
 }) {
   const isOrg = user?.profile?.account_type === 'ORGANIZATION';
   const org = user?.profile?.organization;
   const isOwner = user?.profile?.role === 'OWNER';
+  const isSuperUser = Boolean(user?.is_superuser);
+  const isSupervisorOrAdmin = isOrg && user?.profile?.is_org_supervisor;
+  const djangoAdminUrl = typeof window !== 'undefined'
+    ? (window.location.port === '5173'
+        ? `http://${window.location.hostname}:8001/admin/`
+        : '/admin/')
+    : '/admin/';
+
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   return (
     <header className="navbar">
       <div className="navbar-container">
         <div className="navbar-brand">
-          <div className="brand-icon">
-            <CheckCircle2 size={24} className="icon-main" />
+          <div className="brand-icon befortym-navbar-icon">
+            <BeforTymLogo variant="icon" size={30} />
           </div>
           <div>
             <div className="brand-title-row">
-              <span className="brand-title">TaskMaster</span>
+              <span className="brand-title">
+                <span className="brand-befor">Befor</span><span className="brand-tym">Tym</span>
+              </span>
               {isOrg && org ? (
                 <span className="brand-org-badge" title={`Organization Workspace: ${org.name}`}>
                   <Briefcase size={12} />
@@ -50,16 +78,6 @@ export default function Navbar({
         </div>
 
         <div className="navbar-actions">
-          {/* Quick 1-Hour Alert Tester */}
-          <button 
-            className="btn btn-secondary btn-sm"
-            onClick={onOpenTestAlert}
-            title="Create a sample task due in 57 mins to test 1-hour alert"
-          >
-            <Sparkles size={15} className="text-amber-500" />
-            <span>Test 1-Hr Alert</span>
-          </button>
-
           {/* Org Management (Admin only) */}
           {isOwner && (
             <button 
@@ -72,68 +90,127 @@ export default function Navbar({
             </button>
           )}
 
-          {/* Browser Notification Permission status / toggle */}
-          {notificationPermission === 'granted' ? (
-            <div className="notification-status granted" title="Native browser notifications enabled">
-              <BellRing size={15} />
-              <span>Alerts Active</span>
-            </div>
-          ) : (
-            <button 
-              className="btn btn-outline btn-sm notification-status-btn"
-              onClick={onRequestNotificationPermission}
-              title="Click to enable native browser notifications"
-            >
-              <Bell size={15} />
-              <span>Enable Alerts</span>
-            </button>
-          )}
-
-          {/* Admin link for staff users */}
-          {user?.is_staff && (
-            <a 
-              href="http://localhost:8000/admin/" 
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="btn btn-admin btn-sm"
-              title="Open Django Administration portal"
-            >
-              <Shield size={15} />
-              <span>Django Admin</span>
-              <ExternalLink size={12} className="opacity-70" />
-            </a>
-          )}
-
-          {/* User info & Logout */}
+          {/* In-App Notification Bell */}
           {user && (
-            <div className="user-profile-menu">
-              <div className="user-pill">
-                <div className="user-avatar">
-                  <User size={14} />
-                </div>
-                <div className="user-text-meta">
-                  <span className="user-name">
-                    {user.first_name ? `${user.first_name} ${user.last_name}` : user.username}
-                  </span>
-                  {isOrg ? (
-                    <span className={`user-role-label ${user.profile?.role?.toLowerCase()}`}>
-                      {user.profile?.role === 'OWNER' && 'Owner'}
-                      {user.profile?.role === 'SUPERVISOR' && 'Supervisor'}
-                      {user.profile?.role === 'EMPLOYEE' && 'Employee'}
-                    </span>
-                  ) : (
-                    <span className="user-role-label personal">Personal</span>
+            <NotificationBell
+              notifications={notifications}
+              unreadCount={unreadCount}
+              onMarkRead={onMarkNotificationRead}
+              onMarkAllRead={onMarkAllNotificationsRead}
+            />
+          )}
+
+          {/* SuperAdmin Panel & Django Admin (Product Owner is_superuser ONLY) */}
+          {isSuperUser && (
+            <>
+              <button
+                type="button"
+                className={`btn btn-sm ${isSuperAdminView ? 'btn-primary' : 'btn-outline'}`}
+                onClick={onToggleSuperAdmin}
+                title="Open Platform SuperAdmin Analytics & Organization Tree"
+              >
+                <Crown size={15} />
+                <span>SuperAdmin Panel</span>
+              </button>
+              <a 
+                href={djangoAdminUrl} 
+                target="_blank" 
+                rel="noopener noreferrer"
+                className="btn btn-admin btn-sm"
+                title="Open Django Administration portal"
+              >
+                <Shield size={15} />
+                <span>Django Admin</span>
+                <ExternalLink size={12} className="opacity-70" />
+              </a>
+            </>
+          )}
+
+          {/* User info & Profile Menu */}
+          {user && (
+            <div className="user-profile-menu" ref={profileMenuRef}>
+              {isSupervisorOrAdmin ? (
+                <div className="profile-dropdown-wrapper">
+                  <button
+                    type="button"
+                    className="user-pill user-pill-btn"
+                    onClick={() => setProfileMenuOpen((prev) => !prev)}
+                    title="Profile & Settings"
+                  >
+                    <div className="user-avatar">
+                      <User size={14} />
+                    </div>
+                    <div className="user-text-meta">
+                      <span className="user-name">
+                        {user.first_name ? `${user.first_name} ${user.last_name}` : user.username}
+                      </span>
+                      <span className={`user-role-label ${user.profile?.role?.toLowerCase()}`}>
+                        {user.profile?.role === 'OWNER' && 'Owner'}
+                        {user.profile?.role === 'SUPERVISOR' && 'Supervisor'}
+                        {user.profile?.role === 'EMPLOYEE' && 'Employee'}
+                      </span>
+                    </div>
+                    <ChevronDown size={14} className="profile-chevron" />
+                  </button>
+
+                  {profileMenuOpen && (
+                    <div className="profile-dropdown-menu">
+                      <button
+                        type="button"
+                        className="profile-dropdown-item"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          if (onOpenMailSettings) onOpenMailSettings();
+                        }}
+                      >
+                        <Mail size={15} />
+                        <span>Settings / Mail Provider</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="profile-dropdown-item danger"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          onLogout();
+                        }}
+                      >
+                        <LogOut size={15} />
+                        <span>Log out</span>
+                      </button>
+                    </div>
                   )}
                 </div>
-              </div>
+              ) : (
+                <>
+                  <div className="user-pill">
+                    <div className="user-avatar">
+                      <User size={14} />
+                    </div>
+                    <div className="user-text-meta">
+                      <span className="user-name">
+                        {user.first_name ? `${user.first_name} ${user.last_name}` : user.username}
+                      </span>
+                      {isOrg ? (
+                        <span className={`user-role-label ${user.profile?.role?.toLowerCase()}`}>
+                          {user.profile?.role === 'OWNER' && 'Owner'}
+                          {user.profile?.role === 'SUPERVISOR' && 'Supervisor'}
+                          {user.profile?.role === 'EMPLOYEE' && 'Employee'}
+                        </span>
+                      ) : (
+                        <span className="user-role-label personal">Personal</span>
+                      )}
+                    </div>
+                  </div>
 
-              <button 
-                className="btn-icon logout-btn" 
-                onClick={onLogout}
-                title="Log out of session"
-              >
-                <LogOut size={16} />
-              </button>
+                  <button 
+                    className="btn-icon logout-btn" 
+                    onClick={onLogout}
+                    title="Log out of session"
+                  >
+                    <LogOut size={16} />
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>

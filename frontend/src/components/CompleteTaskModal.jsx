@@ -21,6 +21,7 @@ export default function CompleteTaskModal({
   task 
 }) {
   const [proofImage, setProofImage] = useState('');
+  const [proofFile, setProofFile] = useState(null);
   const [proofFileName, setProofFileName] = useState('');
   const [proofFileSize, setProofFileSize] = useState('');
   const [error, setError] = useState('');
@@ -31,6 +32,7 @@ export default function CompleteTaskModal({
   useEffect(() => {
     if (isOpen) {
       setProofImage('');
+      setProofFile(null);
       setProofFileName('');
       setProofFileSize('');
       setError('');
@@ -40,6 +42,8 @@ export default function CompleteTaskModal({
   }, [isOpen, task]);
 
   if (!isOpen || !task) return null;
+
+  const isProofRequired = Boolean(task.requires_proof_image || task.image);
 
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
@@ -51,6 +55,7 @@ export default function CompleteTaskModal({
     }
 
     setError('');
+    setProofFile(file);
     setProofFileName(file.name);
     setProofFileSize((file.size / 1024).toFixed(1) + ' KB');
 
@@ -63,6 +68,7 @@ export default function CompleteTaskModal({
 
   const handleRemoveProof = () => {
     setProofImage('');
+    setProofFile(null);
     setProofFileName('');
     setProofFileSize('');
     if (fileInputRef.current) {
@@ -71,9 +77,13 @@ export default function CompleteTaskModal({
   };
 
   const handleConfirmSubmit = async () => {
+    if (isProofRequired && !proofFile) {
+      setError('A proof-of-work image is required before completing this task.');
+      return;
+    }
     setSubmitting(true);
     try {
-      await onConfirm(task.id, proofImage || null);
+      await onConfirm(task.id, proofFile || null);
       onClose();
     } catch (err) {
       setError(err.message || 'Failed to finish task. Please try again.');
@@ -92,8 +102,12 @@ export default function CompleteTaskModal({
               <CheckCircle2 size={24} />
             </div>
             <div>
-              <h3>Is task finished?</h3>
-              <p className="modal-header-sub">Confirm completion and optionally submit proof of work</p>
+              <h3>Mark Task as Complete?</h3>
+              <p className="modal-header-sub">
+                {isProofRequired
+                  ? 'Upload a proof-of-work image to complete this task'
+                  : 'Confirm completion and optionally submit proof of work'}
+              </p>
             </div>
           </div>
           <button className="btn-close" onClick={onClose} aria-label="Close modal">
@@ -154,9 +168,11 @@ export default function CompleteTaskModal({
             <div className="proof-section-header">
               <label className="form-label-title proof-label">
                 <ShieldCheck size={16} className="text-emerald-600" />
-                <span>Proof of Work Attachment (Optional)</span>
+                <span>Proof of Work Attachment ({isProofRequired ? 'Required' : 'Optional'})</span>
               </label>
-              <span className="proof-optional-tag">Optional Submission</span>
+              <span className={`proof-optional-tag ${isProofRequired ? 'proof-required-tag' : ''}`}>
+                {isProofRequired ? 'Required Submission' : 'Optional Submission'}
+              </span>
             </div>
             <p className="proof-section-desc">
               Upload a completion photo, screenshot, or receipt confirming that the work is completed.
@@ -226,7 +242,7 @@ export default function CompleteTaskModal({
             type="button" 
             className="btn btn-success complete-confirm-btn" 
             onClick={handleConfirmSubmit}
-            disabled={submitting}
+            disabled={submitting || (isProofRequired && !proofFile)}
           >
             {submitting ? (
               <span className="spinner-sm"></span>
