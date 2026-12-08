@@ -421,8 +421,8 @@ class MultiTenancyTodoAPITestCase(TestCase):
             is_active=True,
         )
 
-        # Create 3 late completed tasks for employee -> 50 - 30 = 20 (< 25)
-        for i in range(3):
+        # Create 6 late completed tasks for employee -> 75 - 60 = 15 (< 25)
+        for i in range(6):
             Todo.objects.create(
                 user=self.employee,
                 organization=self.org,
@@ -432,7 +432,7 @@ class MultiTenancyTodoAPITestCase(TestCase):
                 is_completed=True,
                 completed_at=timezone.now(),
             )
-        self.assertEqual(calculate_user_performance_score(self.employee, organization=self.org), 20)
+        self.assertEqual(calculate_user_performance_score(self.employee, organization=self.org), 15)
 
         with override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'):
             # Bypass SMTP network by patching get_connection to locmem
@@ -447,7 +447,7 @@ class MultiTenancyTodoAPITestCase(TestCase):
                 self.assertTrue(ok)
                 self.assertEqual(len(mail.outbox), 1)
                 emp_msg = mail.outbox[0]
-                self.assertIn('20/100', emp_msg.subject)
+                self.assertIn('15/100', emp_msg.subject)
                 self.assertEqual(emp_msg.to, ['employee@acmeworks.com'])
                 self.assertEqual(emp_msg.reply_to, ['supervisor@acmeworks.com'])
                 self.assertIn('Supervisor', emp_msg.from_email)
@@ -461,23 +461,24 @@ class MultiTenancyTodoAPITestCase(TestCase):
                 self.assertFalse(ok2)
                 self.assertEqual(len(mail.outbox), 1)
 
-                # Recovery: 1 early completion (+7 -> 27 >= 25) resets flag
-                Todo.objects.create(
-                    user=self.employee,
-                    organization=self.org,
-                    title='Early Recovery Task',
-                    deadline=timezone.now() + timedelta(hours=5),
-                    priority='Medium',
-                    is_completed=True,
-                    completed_at=timezone.now(),
-                )
-                self.assertEqual(calculate_user_performance_score(self.employee, organization=self.org), 27)
+                # Recovery: 2 early completions (+14 -> 29 >= 25) resets flag
+                for j in range(2):
+                    Todo.objects.create(
+                        user=self.employee,
+                        organization=self.org,
+                        title=f'Early Recovery Task {j}',
+                        deadline=timezone.now() + timedelta(hours=5),
+                        priority='Medium',
+                        is_completed=True,
+                        completed_at=timezone.now(),
+                    )
+                self.assertEqual(calculate_user_performance_score(self.employee, organization=self.org), 29)
                 check_and_send_performance_warning(self.employee)
                 self.employee.profile.refresh_from_db()
                 self.assertFalse(self.employee.profile.low_performance_alert_sent)
 
-                # Supervisor < 25 -> escalated from Organization Admin (OWNER)
-                for i in range(3):
+                # Supervisor < 25 -> escalated from Organization Admin (OWNER) (75 - 60 = 15)
+                for i in range(6):
                     Todo.objects.create(
                         user=self.supervisor,
                         organization=self.org,

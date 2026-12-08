@@ -4,8 +4,7 @@ from todos.models import Todo
 def calculate_user_performance_score(user, organization=None):
     """
     Calculate a 0-100 punctuality performance score for a user, mirroring frontend scoreUtils.js:
-    - Baseline: 75 if 0 completed tasks, otherwise start at 50.
-    - For each completed task (comparing completed_at or updated_at vs deadline):
+    - Baseline: 75 by default, adjusted per completed task (comparing completed_at or updated_at vs deadline):
       - Completed > 1 hour before deadline: +7
       - Completed within 1 hour before deadline (0 <= diff <= 1h): -3
       - Completed after deadline (diff < 0): -10
@@ -15,10 +14,7 @@ def calculate_user_performance_score(user, organization=None):
     if organization is not None:
         qs = qs.filter(organization=organization)
 
-    if not qs.exists():
-        return 75
-
-    score = 50
+    score = 75
     for task in qs:
         completed_ref = task.completed_at or task.updated_at
         if completed_ref and task.deadline:
