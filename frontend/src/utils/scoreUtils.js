@@ -2,7 +2,7 @@
  * Calculate a 0-100 punctuality performance score from a list of tasks.
  *
  * Rules:
- * - Baseline: 75 if zero completed tasks, otherwise start at 50.
+ * - Baseline: 75 by default, adjusted per completed task (comparing completed_at || updated_at vs deadline):
  * - For each completed task (comparing completed_at || updated_at vs deadline):
  *   - Completed > 1 hour before deadline: +7
  *   - Completed within 1 hour before deadline (0 <= diff <= 1h): -3
@@ -13,13 +13,9 @@ export function calculatePerformanceScore(tasks = []) {
   const list = Array.isArray(tasks) ? tasks : [];
   const completedTasks = list.filter((t) => t && t.is_completed);
 
-  let score;
+  let score = 75;
   const changes = [];
-  if (completedTasks.length === 0) {
-    score = 75;
-  } else {
-    score = 50;
-    for (const task of completedTasks) {
+  for (const task of completedTasks) {
       const completedRef = task.completed_at || task.updated_at;
       if (!completedRef || !task.deadline) continue;
 
@@ -55,7 +51,6 @@ export function calculatePerformanceScore(tasks = []) {
         tone,
         completedAtMs: completedMs,
       });
-    }
   }
 
   changes.sort((a, b) => b.completedAtMs - a.completedAtMs);
