@@ -77,6 +77,15 @@ class UserProfile(models.Model):
         default=False,
         help_text="Grants permission to inspect and monitor employee workspaces"
     )
+    low_performance_alert_sent = models.BooleanField(
+        default=False,
+        help_text="Whether a low-performance warning email has already been sent for the current dip below 25"
+    )
+    last_performance_warning_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Timestamp of the most recent low-performance warning email"
+    )
 
     class Meta:
         verbose_name = 'User Profile'
@@ -177,6 +186,14 @@ class Todo(models.Model):
         related_name='todos',
         help_text="Owner / assignee of the task"
     )
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_todos',
+        help_text="User who created or assigned the task"
+    )
     organization = models.ForeignKey(
         Organization,
         on_delete=models.CASCADE,
@@ -184,6 +201,14 @@ class Todo(models.Model):
         blank=True,
         related_name='todos',
         help_text="Organization association for corporate workspace scoping"
+    )
+    project = models.ForeignKey(
+        'Project',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tasks',
+        help_text="Optional project folder this task belongs to"
     )
     title = models.CharField(
         max_length=255,
@@ -209,9 +234,34 @@ class Todo(models.Model):
         null=True,
         help_text="Optional base64 encoded image attachment (max 1 image per task)"
     )
+    completion_proof_image = models.ImageField(
+        upload_to='proof_images/',
+        blank=True,
+        null=True,
+        help_text="Proof-of-work image uploaded upon task completion"
+    )
+    requires_proof_image = models.BooleanField(
+        default=False,
+        help_text="Whether completing this task requires uploading a proof-of-work image"
+    )
     is_completed = models.BooleanField(
         default=False,
         help_text="Whether task is completed"
+    )
+    completed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Timestamp when the task was marked completed"
+    )
+    reminder_sent = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Whether an automated 1-hour deadline reminder email has been sent"
+    )
+    reminder_sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Timestamp when the deadline reminder email was sent"
     )
     created_at = models.DateTimeField(
         auto_now_add=True
@@ -228,6 +278,29 @@ class Todo(models.Model):
     def __str__(self):
         org_prefix = f"[{self.organization.name}] " if self.organization else ""
         return f"{org_prefix}{self.title} ({self.priority}) - {self.user.username}"
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            prev = Todo.objects.filter(pk=self.pk).values('deadline', 'is_completed').first()
+            if prev:
+                deadline_moved_forward = self.deadline and prev['deadline'] and self.deadline > prev['deadline']
+                reopened = prev['is_completed'] and not self.is_completed
+                newly_completed = (not prev['is_completed']) and self.is_completed
+                if deadline_moved_forward or reopened:
+                    self.reminder_sent = False
+                    self.reminder_sent_at = None
+                if newly_completed and not self.completed_at:
+                    self.completed_at = timezone.now()
+                elif not self.is_completed:
+                    self.completed_at = None
+        else:
+            if self.is_completed and not self.completed_at:
+                self.completed_at = timezone.now()
+        super().save(*args, **kwargs)
+
+    @property
+    def task_code(self):
+        return f"TSK-{self.id:04d}" if self.id else "TSK-NEW"
 
     @property
     def is_overdue(self):
@@ -278,3 +351,134 @@ class OrganizationEmailSettings(models.Model):
     def __str__(self):
         status = 'Active' if self.is_active else 'Inactive'
         return f"{self.organization.name} Mail Settings ({self.sender_email}) [{status}]"
+
+
+class TaskAuditLog(models.Model):
+    ACTION_CHOICES = [
+        ('CREATED', 'Created'),
+        ('COMPLETED', 'Completed'),
+        ('REOPENED', 'Reopened'),
+        ('DELETED', 'Deleted'),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='audit_logs'
+    )
+    task_id = models.IntegerField(db_index=True)
+    task_code = models.CharField(max_length=32, db_index=True)
+    task_title = models.CharField(max_length=255)
+    task_owner = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='task_audit_targets'
+    )
+    task_owner_name = models.CharField(max_length=255, blank=True, default='')
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES, db_index=True)
+    performed_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='task_audit_actions'
+    )
+    performed_by_name = models.CharField(max_length=255, blank=True, default='')
+    performed_by_role = models.CharField(max_length=20, blank=True, default='')
+    task_created_at = models.DateTimeField(null=True, blank=True)
+    task_completed_at = models.DateTimeField(null=True, blank=True)
+    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
+    details = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-timestamp']
+        verbose_name = 'Task Audit Log'
+        verbose_name_plural = 'Task Audit Logs'
+
+    def __str__(self):
+        return f"[{self.organization.name}] {self.task_code} {self.action} by {self.performed_by_name}"
+
+
+class Notification(models.Model):
+    TYPE_CHOICES = [
+        ('TASK_ASSIGNED', 'Task Assigned'),
+        ('TASK_REMINDER', 'Task Reminder'),
+        ('DEADLINE_SOON', 'Deadline Soon'),
+    ]
+
+    recipient = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notifications'
+    )
+    sender = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sent_notifications'
+    )
+    organization = models.ForeignKey(
+        Organization,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='notifications'
+    )
+    todo = models.ForeignKey(
+        Todo,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='notifications'
+    )
+    notification_type = models.CharField(
+        max_length=24,
+        choices=TYPE_CHOICES,
+        db_index=True
+    )
+    title = models.CharField(max_length=255)
+    message = models.TextField()
+    is_read = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Notification'
+        verbose_name_plural = 'Notifications'
+
+    def __str__(self):
+        return f"[{self.notification_type}] -> {self.recipient.username}: {self.title}"
+
+
+class Project(models.Model):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name='projects'
+    )
+    name = models.CharField(max_length=150)
+    description = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='created_projects'
+    )
+    members = models.ManyToManyField(
+        User,
+        related_name='projects',
+        blank=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Project'
+        verbose_name_plural = 'Projects'
+
+    def __str__(self):
+        return f"[{self.organization.name}] {self.name}"

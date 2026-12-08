@@ -8,6 +8,7 @@ from .models import Todo, Organization, UserProfile, OrganizationInvitation
 
 class TodoInline(admin.TabularInline):
     model = Todo
+    fk_name = 'user'
     extra = 0
     fields = ('title', 'priority', 'deadline', 'is_completed', 'created_at')
     readonly_fields = ('created_at',)

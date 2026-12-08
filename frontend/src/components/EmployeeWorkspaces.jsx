@@ -18,13 +18,15 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import TaskCard from './TaskCard';
+import PerformanceMeter from './PerformanceMeter';
 
 export default function EmployeeWorkspaces({ 
   user, 
   onAddTaskForEmployee, 
   onEditTask, 
   onToggleComplete, 
-  onDeleteTask 
+  onDeleteTask,
+  refreshKey = 0
 }) {
   const [members, setMembers] = useState([]);
   const [loadingMembers, setLoadingMembers] = useState(true);
@@ -36,16 +38,20 @@ export default function EmployeeWorkspaces({
   const [taskFilter, setTaskFilter] = useState('active'); // 'active', 'completed', 'all'
   const [priorityFilter, setPriorityFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sendingReminderId, setSendingReminderId] = useState(null);
+  const [reminderFeedback, setReminderFeedback] = useState(null); // { type: 'success'|'error', text: string }
 
   const orgName = user?.profile?.organization?.name || 'Organization';
   const orgDomain = user?.profile?.organization?.domain;
+  const isOwner = user?.profile?.role === 'OWNER';
 
   // Load organization members and task metrics
   const fetchMembers = async () => {
     setLoadingMembers(true);
     try {
       const data = await api.getOrgMembers();
-      setMembers(data);
+      const visibleMembers = isOwner ? data : data.filter((m) => m.role !== 'OWNER');
+      setMembers(visibleMembers);
     } catch (err) {
       console.error('Failed to load org members:', err);
     } finally {
@@ -56,6 +62,12 @@ export default function EmployeeWorkspaces({
   useEffect(() => {
     fetchMembers();
   }, []);
+
+  useEffect(() => {
+    if (refreshKey > 0 && selectedMember) {
+      fetchMemberTasks(selectedMember);
+    }
+  }, [refreshKey]);
 
   // When a member folder is selected, fetch their tasks
   const fetchMemberTasks = async (member) => {
@@ -84,9 +96,9 @@ export default function EmployeeWorkspaces({
     fetchMembers(); // refresh counters
   };
 
-  const handleToggleTask = async (taskId) => {
-    await onToggleComplete(taskId);
-    if (selectedMember) {
+  const handleToggleTask = async (task) => {
+    await onToggleComplete(task);
+    if (selectedMember && task.is_completed) {
       fetchMemberTasks(selectedMember);
     }
   };
@@ -95,6 +107,28 @@ export default function EmployeeWorkspaces({
     await onDeleteTask(taskId, title);
     if (selectedMember) {
       fetchMemberTasks(selectedMember);
+    }
+  };
+
+  const handleSendReminder = async (task) => {
+    setSendingReminderId(task.id);
+    setReminderFeedback(null);
+    try {
+      const res = await api.sendTaskReminder(task.id);
+      if (res.todo) {
+        setMemberTasks((prev) => prev.map((t) => (t.id === res.todo.id ? res.todo : t)));
+      }
+      setReminderFeedback({
+        type: 'success',
+        text: res.message || `Reminder email sent for "${task.title}".`,
+      });
+    } catch (err) {
+      setReminderFeedback({
+        type: 'error',
+        text: err.message || 'Failed to send reminder email.',
+      });
+    } finally {
+      setSendingReminderId(null);
     }
   };
 
@@ -210,6 +244,22 @@ export default function EmployeeWorkspaces({
                           {member.role === 'SUPERVISOR' && 'Supervisor'}
                           {member.role === 'EMPLOYEE' && 'Employee'}
                         </span>
+                        {typeof member.punctuality_score === 'number' && (
+                          <span
+                            className={`folder-score-badge ${
+                              member.punctuality_score <= 25
+                                ? 'poor'
+                                : member.punctuality_score <= 50
+                                ? 'fair'
+                                : member.punctuality_score <= 75
+                                ? 'good'
+                                : 'excellent'
+                            }`}
+                            title="Punctuality Score (0-100)"
+                          >
+                            {member.punctuality_score}/100
+                          </span>
+                        )}
                         {isCurrentUser && <span className="you-pill">You</span>}
                       </div>
                     </div>
@@ -258,6 +308,22 @@ export default function EmployeeWorkspaces({
       {/* VIEW B: INSPECTED EMPLOYEE TASK DASHBOARD */}
       {selectedMember && (
         <div className="member-tasks-view">
+          {!loadingTasks && (
+            <div className="member-performance-row">
+              <PerformanceMeter
+                tasks={memberTasks}
+                title={`${selectedMember.first_name || selectedMember.username}'s Punctuality`}
+                compact
+              />
+            </div>
+          )}
+
+          {reminderFeedback && (
+            <div className={`auth-alert ${reminderFeedback.type}`} style={{ marginBottom: '1rem' }}>
+              {reminderFeedback.type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+              <span>{reminderFeedback.text}</span>
+            </div>
+          )}
           {/* Controls Bar: Search, Filters */}
           <div className="controls-bar">
             {/* Tab switch */}
@@ -353,16 +419,22 @@ export default function EmployeeWorkspaces({
             </div>
           ) : (
             <div className="task-cards-grid">
-              {filteredTasks.map((task) => (
-                <TaskCard 
-                  key={task.id} 
-                  task={task} 
-                  onEdit={() => onEditTask(task)}
-                  onToggleComplete={() => handleToggleTask(task.id)}
-                  onDelete={() => handleDelete(task.id, task.title)}
-                  isUrgent={task.minutes_until_deadline !== null && task.minutes_until_deadline <= 60 && task.minutes_until_deadline >= 0}
-                />
-              ))}
+              {filteredTasks.map((task) => {
+                const canComplete = isOwner || selectedMember.id === user.id;
+                return (
+                  <TaskCard 
+                    key={task.id} 
+                    task={task} 
+                    onEdit={() => onEditTask(task)}
+                    onToggleComplete={canComplete ? () => handleToggleTask(task) : undefined}
+                    canComplete={canComplete}
+                    onSendReminder={!task.is_completed ? handleSendReminder : undefined}
+                    sendingReminder={sendingReminderId === task.id}
+                    onDelete={() => handleDelete(task.id, task.title)}
+                    isUrgent={task.minutes_until_deadline !== null && task.minutes_until_deadline <= 60 && task.minutes_until_deadline >= 0}
+                  />
+                );
+              })}
             </div>
           )}
         </div>

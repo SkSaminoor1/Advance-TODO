@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Info,
   Save,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../api/client';
 
@@ -25,16 +26,26 @@ export default function MailSettingsModal({ isOpen, onClose, user }) {
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [isConfigured, setIsConfigured] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const orgId = user?.profile?.organization?.id || null;
   const orgName = user?.profile?.organization?.name || 'Organization';
 
   useEffect(() => {
-    if (!isOpen) return;
+    setSenderEmail('');
+    setDisplayName('');
+    setAppPassword('');
+    setHasStoredPassword(false);
+    setIsConfigured(false);
+    setIsActive(true);
     setError('');
     setSuccess('');
     setShowPassword(false);
+
+    if (!isOpen || !orgId) return;
     setLoading(true);
 
     api.getEmailSettings()
@@ -43,6 +54,7 @@ export default function MailSettingsModal({ isOpen, onClose, user }) {
         setDisplayName(data.display_name || '');
         setAppPassword(data.masked_app_password || '');
         setHasStoredPassword(!!data.has_app_password);
+        setIsConfigured(!!data.is_configured);
         setIsActive(data.is_active !== undefined ? data.is_active : true);
       })
       .catch((err) => {
@@ -51,7 +63,7 @@ export default function MailSettingsModal({ isOpen, onClose, user }) {
       .finally(() => {
         setLoading(false);
       });
-  }, [isOpen]);
+  }, [isOpen, orgId, user?.id]);
 
   if (!isOpen) return null;
 
@@ -106,12 +118,37 @@ export default function MailSettingsModal({ isOpen, onClose, user }) {
       });
       setAppPassword(res.masked_app_password || appPassword);
       setHasStoredPassword(!!res.has_app_password);
+      setIsConfigured(true);
       setShowPassword(false);
       setSuccess(res.message || 'Mail provider settings saved and activated.');
     } catch (err) {
       setError(err.message || 'Failed to save mail provider settings.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Delete saved mail provider settings for ${orgName}? Automated reminders will stop until reconfigured.`)) {
+      return;
+    }
+    setError('');
+    setSuccess('');
+    setDeleting(true);
+    try {
+      const res = await api.deleteEmailSettings();
+      setSenderEmail(res.sender_email || '');
+      setDisplayName(res.display_name || '');
+      setAppPassword('');
+      setHasStoredPassword(false);
+      setIsConfigured(false);
+      setIsActive(true);
+      setShowPassword(false);
+      setSuccess(res.message || 'Saved mail provider settings deleted.');
+    } catch (err) {
+      setError(err.message || 'Failed to delete mail provider settings.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -156,7 +193,8 @@ export default function MailSettingsModal({ isOpen, onClose, user }) {
           </div>
         ) : (
           <form onSubmit={handleSave} className="task-form">
-            <div className="form-group">
+            <div className="modal-form-body">
+              <div className="form-group">
               <label htmlFor="mail-sender-email">
                 Sender Email (Gmail / Google Workspace) <span className="required">*</span>
               </label>
@@ -180,7 +218,7 @@ export default function MailSettingsModal({ isOpen, onClose, user }) {
                 <input
                   id="mail-display-name"
                   type="text"
-                  placeholder="TaskMaster Notifications"
+                  placeholder={`BeforTym - ${orgName}`}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                 />
@@ -237,33 +275,50 @@ export default function MailSettingsModal({ isOpen, onClose, user }) {
               </label>
             </div>
 
+            </div>
+
             <div className="modal-actions mail-modal-actions">
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={handleTestConnection}
-                disabled={testing || saving}
-              >
-                <Send size={15} />
-                <span>{testing ? 'Testing...' : 'Test Connection'}</span>
-              </button>
+              <div className="mail-actions-left">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={handleTestConnection}
+                  disabled={testing || saving || deleting}
+                >
+                  <Send size={14} />
+                  <span>{testing ? 'Testing...' : 'Test Connection'}</span>
+                </button>
+
+                {(isConfigured || hasStoredPassword) && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    onClick={handleDelete}
+                    disabled={deleting || saving || testing}
+                    title="Delete saved mail provider settings"
+                  >
+                    <Trash2 size={14} />
+                    <span>{deleting ? 'Deleting...' : 'Delete'}</span>
+                  </button>
+                )}
+              </div>
 
               <div className="mail-actions-right">
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn btn-secondary btn-sm"
                   onClick={onClose}
-                  disabled={saving}
+                  disabled={saving || deleting}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="btn btn-primary"
-                  disabled={saving || testing}
+                  className="btn btn-primary btn-sm"
+                  disabled={saving || testing || deleting}
                 >
-                  <Save size={15} />
-                  <span>{saving ? 'Saving...' : 'Save & Activate'}</span>
+                  <Save size={14} />
+                  <span>{saving ? 'Saving...' : 'Save'}</span>
                 </button>
               </div>
             </div>

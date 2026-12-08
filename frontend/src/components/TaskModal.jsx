@@ -10,7 +10,8 @@ import {
   Trash2,
   FileImage,
   Flame,
-  Info
+  Info,
+  FolderKanban
 } from 'lucide-react';
 import { toDateTimeLocalString } from '../utils/dateUtils';
 
@@ -20,8 +21,11 @@ export default function TaskModal({
   onSave, 
   taskToEdit, 
   assignedMember,
+  initialProject = null,
+  projects = [],
   orgMembers = [],
-  isOrgSupervisor = false 
+  isOrgSupervisor = false,
+  isOrgAccount = false
 }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -29,12 +33,14 @@ export default function TaskModal({
   const [priority, setPriority] = useState('Medium');
   const [isCompleted, setIsCompleted] = useState(false);
   const [assignedUserId, setAssignedUserId] = useState('');
+  const [projectId, setProjectId] = useState('');
   const [error, setError] = useState('');
 
   // Image attachment state (Max 1 image, purely optional)
   const [image, setImage] = useState('');
   const [imageFileName, setImageFileName] = useState('');
   const [imageFileSize, setImageFileSize] = useState('');
+  const [requiresProofImage, setRequiresProofImage] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -49,9 +55,11 @@ export default function TaskModal({
       setPriority(taskToEdit.priority || 'Medium');
       setIsCompleted(taskToEdit.is_completed || false);
       setAssignedUserId(taskToEdit.user || '');
+      setProjectId(taskToEdit.project || '');
       setImage(taskToEdit.image || '');
       setImageFileName(taskToEdit.image ? 'Attached Image' : '');
       setImageFileSize('');
+      setRequiresProofImage(Boolean(taskToEdit.requires_proof_image));
     } else {
       const defaultDate = new Date(Date.now() + 2 * 60 * 60 * 1000);
       setTitle('');
@@ -60,12 +68,14 @@ export default function TaskModal({
       setPriority('Medium');
       setIsCompleted(false);
       setAssignedUserId(assignedMember ? assignedMember.id : '');
+      setProjectId(initialProject ? initialProject.id : '');
       setImage('');
       setImageFileName('');
       setImageFileSize('');
+      setRequiresProofImage(false);
     }
     setError('');
-  }, [taskToEdit, assignedMember, isOpen]);
+  }, [taskToEdit, assignedMember, initialProject, isOpen]);
 
   if (!isOpen) return null;
 
@@ -92,6 +102,7 @@ export default function TaskModal({
     const reader = new FileReader();
     reader.onload = (uploadEvent) => {
       setImage(uploadEvent.target.result); // Base64 data URL
+      setRequiresProofImage(true);
     };
     reader.readAsDataURL(file);
   };
@@ -123,10 +134,14 @@ export default function TaskModal({
       priority,
       is_completed: isCompleted,
       image: image || null, // Optional 1 image
+      requires_proof_image: requiresProofImage,
     };
 
     if (assignedUserId) {
       payload.assigned_user_id = assignedUserId;
+    }
+    if (projectId) {
+      payload.project = Number(projectId);
     }
 
     onSave(payload);
@@ -155,7 +170,8 @@ export default function TaskModal({
         )}
 
         <form onSubmit={handleSubmit} className="task-form">
-          {/* Assigned Team Member (for Org Supervisors/Admins) */}
+          <div className="modal-form-body">
+            {/* Assigned Team Member (for Org Supervisors/Admins) */}
           {isOrgSupervisor && orgMembers.length > 0 && !taskToEdit && (
             <div className="form-group">
               <label htmlFor="assignedUser">
@@ -173,6 +189,29 @@ export default function TaskModal({
                   {orgMembers.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.first_name ? `${m.first_name} ${m.last_name} (${m.username})` : m.username} - {m.role}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Optional Project Folder (for Org Accounts) */}
+          {isOrgAccount && projects.length > 0 && (
+            <div className="form-group">
+              <label htmlFor="task-project">Project Folder (Optional)</label>
+              <div className="input-with-icon">
+                <FolderKanban size={18} className="input-icon" />
+                <select
+                  id="task-project"
+                  value={projectId}
+                  onChange={(e) => setProjectId(e.target.value)}
+                  className="role-select"
+                >
+                  <option value="">No Project (General Task)</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
                     </option>
                   ))}
                 </select>
@@ -201,7 +240,7 @@ export default function TaskModal({
             <label htmlFor="task-desc">Description</label>
             <textarea
               id="task-desc"
-              rows={3}
+              rows={2}
               placeholder="Add extra details, checklist items or requirements..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -344,6 +383,18 @@ export default function TaskModal({
             <small className="form-hint">Upload is completely optional. You can create tasks with or without an image.</small>
           </div>
 
+          {/* Require Proof of Work Toggle */}
+          <div className="form-group checkbox-group">
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={requiresProofImage}
+                onChange={(e) => setRequiresProofImage(e.target.checked)}
+              />
+              <span>Require proof-of-work image when completing this task</span>
+            </label>
+          </div>
+
           {/* Completion Status (only on edit) */}
           {taskToEdit && (
             <div className="form-group checkbox-group">
@@ -357,6 +408,8 @@ export default function TaskModal({
               </label>
             </div>
           )}
+
+          </div>
 
           {/* Modal Actions */}
           <div className="modal-actions">

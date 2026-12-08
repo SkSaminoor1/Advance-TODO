@@ -15,6 +15,7 @@ import {
   Check
 } from 'lucide-react';
 import { api } from '../api/client';
+import BeforTymLogo from './BeforTymLogo';
 
 export default function AuthModal({ onLoginSuccess, initialInviteToken }) {
   const [mode, setMode] = useState(initialInviteToken ? 'invite' : 'login'); // 'login', 'register', 'invite'
@@ -81,7 +82,7 @@ export default function AuthModal({ onLoginSuccess, initialInviteToken }) {
 
     try {
       if (mode === 'login') {
-        const res = await api.login(username, password);
+        const res = await api.login(username.trim(), password);
         onLoginSuccess(res.user);
       } else if (mode === 'register') {
         const payload = {
@@ -131,11 +132,13 @@ export default function AuthModal({ onLoginSuccess, initialInviteToken }) {
     <div className="auth-overlay">
       <div className="auth-card">
         <div className="auth-header">
-          <div className="auth-logo-badge">
-            <Lock size={26} />
+          <div className="auth-befortym-brand">
+            <BeforTymLogo variant="full" size={40} wordmarkClassName="auth-wordmark" />
           </div>
           <h2>
-            {mode === 'login' && 'Sign In to TaskMaster'}
+            {mode === 'login' && (
+              <>Sign In to <span className="brand-befor">Befor</span><span className="brand-tym">Tym</span></>
+            )}
             {mode === 'register' && 'Create Your Account'}
             {mode === 'invite' && 'Activate Employee Account'}
           </h2>
@@ -298,10 +301,13 @@ export default function AuthModal({ onLoginSuccess, initialInviteToken }) {
             </div>
           )}
 
-          {/* Username */}
+          {/* Username or Email (Login) / Username (Register & Invite) */}
           <div className="form-group">
             <label htmlFor="username">
-              {mode === 'register' && accountType === 'ORGANIZATION' ? 'Admin Username' : 'Username'} <span className="req">*</span>
+              {mode === 'login'
+                ? 'Username or Email'
+                : (mode === 'register' && accountType === 'ORGANIZATION' ? 'Admin Username' : 'Username')}{' '}
+              <span className="req">*</span>
             </label>
             <div className="input-with-icon">
               <User size={18} className="input-icon" />
@@ -309,7 +315,7 @@ export default function AuthModal({ onLoginSuccess, initialInviteToken }) {
                 id="username"
                 type="text" 
                 required 
-                placeholder="Choose username" 
+                placeholder={mode === 'login' ? 'Enter username or registered email' : 'Choose username'} 
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
