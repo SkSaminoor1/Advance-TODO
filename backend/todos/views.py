@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 
-from .models import Todo, Organization, UserProfile, OrganizationInvitation, OrganizationEmailSettings, TaskAuditLog, Notification, Project
+from .models import Todo, Organization, UserProfile, OrganizationInvitation, OrganizationEmailSettings, TaskAuditLog, Notification, Project, ContactQuery
 from .serializers import (
     TodoSerializer,
     UserSerializer,
@@ -24,6 +24,7 @@ from .serializers import (
     TaskAuditLogSerializer,
     NotificationSerializer,
     ProjectSerializer,
+    ContactQuerySerializer,
     mask_app_password,
 )
 
@@ -1329,3 +1330,102 @@ class SuperAdminOverviewView(APIView):
             'organizations': organizations_data,
             'personal_users': personal_users_data,
         })
+
+
+class ContactQueryCreateView(APIView):
+    """Submit a Contact Us query (Guest, Personal, or Organization) and notify SuperAdmins."""
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        is_authed = bool(request.user and request.user.is_authenticated)
+        profile = None
+        if is_authed:
+            profile, _ = UserProfile.objects.get_or_create(user=request.user)
+
+        default_name = _display_name_for_user(request.user) if is_authed else ''
+        default_email = (request.user.email or '') if is_authed else ''
+        name = (request.data.get('name') or default_name).strip()
+        email = (request.data.get('email') or default_email).strip()
+        category = (request.data.get('category') or 'General').strip()
+        subject = (request.data.get('subject') or '').strip()
+        message = (request.data.get('message') or '').strip()
+
+        if not name or not email or not subject or not message:
+            return Response(
+                {'error': 'Name, email, subject, and message are required.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        org_name = (
+            profile.organization.name
+            if (profile and profile.account_type == 'ORGANIZATION' and profile.organization)
+            else ''
+        )
+        account_type = profile.account_type if profile else 'GUEST'
+
+        query = ContactQuery.objects.create(
+            user=request.user if is_authed else None,
+            name=name,
+            email=email,
+            account_type=account_type,
+            organization_name=org_name,
+            category=category,
+            subject=subject,
+            message=message,
+        )
+
+        scope_label = f"{org_name} (Organization)" if org_name else ("Personal Account" if is_authed else "Visitor")
+        snippet = message[:140] + ('...' if len(message) > 140 else '')
+        superusers = User.objects.filter(is_superuser=True)
+        for sa in superusers:
+            Notification.objects.create(
+                recipient=sa,
+                sender=request.user if is_authed else None,
+                organization=profile.organization if org_name else None,
+                notification_type='CONTACT_QUERY',
+                title=f"New Query: {subject}",
+                message=f"{name} [{scope_label}] ({category}): {snippet}",
+            )
+
+        return Response({
+            'message': 'Your query has been sent to the BeforTym SuperAdmin team!',
+            'query': ContactQuerySerializer(query).data,
+        }, status=status.HTTP_201_CREATED)
+
+
+class SuperAdminQueriesView(APIView):
+    """List all Contact Us queries strictly for Platform SuperAdmin (is_superuser)."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        if not request.user.is_superuser:
+            return Response(
+                {'error': 'Forbidden. Platform SuperAdmin access required.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        queries = ContactQuery.objects.select_related('user').order_by('-created_at')
+        return Response(ContactQuerySerializer(queries, many=True).data)
+
+
+class SuperAdminQueryDetailView(APIView):
+    """Update status of a ContactQuery (NEW / REVIEWED / RESOLVED) for SuperAdmin."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def patch(self, request, pk):
+        if not request.user.is_superuser:
+            return Response(
+                {'error': 'Forbidden. Platform SuperAdmin access required.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        try:
+            query = ContactQuery.objects.get(pk=pk)
+        except ContactQuery.DoesNotExist:
+            return Response({'error': 'Query not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        new_status = (request.data.get('status') or '').strip().upper()
+        if new_status not in ['NEW', 'REVIEWED', 'RESOLVED']:
+            return Response({'error': 'Invalid status.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        query.status = new_status
+        query.save(update_fields=['status'])
+        return Response(ContactQuerySerializer(query).data)

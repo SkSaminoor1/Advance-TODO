@@ -406,6 +406,7 @@ class Notification(models.Model):
         ('TASK_ASSIGNED', 'Task Assigned'),
         ('TASK_REMINDER', 'Task Reminder'),
         ('DEADLINE_SOON', 'Deadline Soon'),
+        ('CONTACT_QUERY', 'Contact Query'),
     ]
 
     recipient = models.ForeignKey(
@@ -482,3 +483,36 @@ class Project(models.Model):
 
     def __str__(self):
         return f"[{self.organization.name}] {self.name}"
+
+
+class ContactQuery(models.Model):
+    STATUS_CHOICES = [
+        ('NEW', 'New'),
+        ('REVIEWED', 'Reviewed'),
+        ('RESOLVED', 'Resolved'),
+    ]
+
+    user = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='contact_queries'
+    )
+    name = models.CharField(max_length=150)
+    email = models.EmailField()
+    account_type = models.CharField(max_length=20, default='PERSONAL')
+    organization_name = models.CharField(max_length=255, blank=True, default='')
+    category = models.CharField(max_length=60, default='General')
+    subject = models.CharField(max_length=255)
+    message = models.TextField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='NEW', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Contact Query'
+        verbose_name_plural = 'Contact Queries'
+
+    def __str__(self):
+        return f"[{self.status}] {self.subject} - {self.email}"

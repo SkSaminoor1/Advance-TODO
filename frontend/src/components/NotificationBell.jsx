@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Bell, CheckCheck, ClipboardCheck, Mail, Clock } from 'lucide-react';
+import { Bell, CheckCheck, ClipboardCheck, Mail, Clock, MessageSquare } from 'lucide-react';
 
 function formatRelativeTime(isoString) {
   if (!isoString) return '';
@@ -21,6 +21,8 @@ function getTypeMeta(type) {
       return { label: 'Reminder', className: 'reminder', Icon: Mail };
     case 'DEADLINE_SOON':
       return { label: 'Deadline', className: 'deadline', Icon: Clock };
+    case 'CONTACT_QUERY':
+      return { label: 'Query', className: 'query', Icon: MessageSquare };
     default:
       return { label: 'Notice', className: 'assigned', Icon: Bell };
   }

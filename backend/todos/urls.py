@@ -20,6 +20,9 @@ from .views import (
     NotificationMarkReadView,
     NotificationMarkAllReadView,
     SuperAdminOverviewView,
+    ContactQueryCreateView,
+    SuperAdminQueriesView,
+    SuperAdminQueryDetailView,
 )
 
 router = DefaultRouter()
@@ -50,8 +53,11 @@ urlpatterns = [
     path('notifications/read-all/', NotificationMarkAllReadView.as_view(), name='notifications_read_all'),
     path('notifications/<int:pk>/read/', NotificationMarkReadView.as_view(), name='notification_mark_read'),
 
-    # Product Owner / SuperAdmin Platform Analytics
+    # Product Owner / SuperAdmin Platform Analytics & Contact Queries
     path('superadmin/overview/', SuperAdminOverviewView.as_view(), name='superadmin_overview'),
+    path('superadmin/queries/', SuperAdminQueriesView.as_view(), name='superadmin_queries'),
+    path('superadmin/queries/<int:pk>/', SuperAdminQueryDetailView.as_view(), name='superadmin_query_detail'),
+    path('contact/', ContactQueryCreateView.as_view(), name='contact_query_create'),
 
     # Todo CRUD and custom actions
     path('', include(router.urls)),

@@ -12,6 +12,8 @@ import CompleteTaskModal from './components/CompleteTaskModal';
 import AuditLogView from './components/AuditLogView';
 import ProjectFolders from './components/ProjectFolders';
 import SuperAdminPanel from './components/SuperAdminPanel';
+import AboutUsView from './components/AboutUsView';
+import ContactUsView from './components/ContactUsView';
 import { api, getAuthToken, getStoredUser } from './api/client';
 import { playAlertChime } from './utils/sound';
 import { 
@@ -58,6 +60,27 @@ export default function App() {
   // Authentication state
   const [user, setUser] = useState(getStoredUser());
   const [isAuthenticated, setIsAuthenticated] = useState(!!getAuthToken() && !inviteToken);
+
+  // Top-level navbar page: 'home' | 'about' | 'contact'
+  const [activePage, setActivePage] = useState('home');
+  const [authMode, setAuthMode] = useState('login');
+
+  // Theme state: 'light' | 'dark'
+  const [theme, setTheme] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('befortym_theme') || 'light';
+    }
+    return 'light';
+  });
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', theme);
+      localStorage.setItem('befortym_theme', theme);
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   // Main navigation view for Admins & Supervisors: 'my_tasks' or 'employee_workspaces'
   const [mainView, setMainView] = useState('my_tasks');
@@ -359,32 +382,55 @@ export default function App() {
 
   return (
     <div className="app-layout">
-      {/* Top Navbar */}
+      {/* Top Navbar (Always Visible — including Login, About & Contact) */}
       <Navbar
         user={user}
         onLogout={handleLogout}
+        activePage={activePage}
+        onSelectPage={(page) => setActivePage(page)}
+        authMode={authMode}
+        onSelectAuthMode={(m) => setAuthMode(m)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onOpenOrgManagement={() => setOrgManagementOpen(true)}
         onOpenMailSettings={() => setMailSettingsOpen(true)}
-        isSuperAdminView={mainView === 'superadmin_panel'}
-        onToggleSuperAdmin={() =>
-          setMainView((prev) => (prev === 'superadmin_panel' ? 'my_tasks' : 'superadmin_panel'))
-        }
+        isSuperAdminView={activePage === 'home' && mainView === 'superadmin_panel'}
+        onToggleSuperAdmin={() => {
+          setActivePage('home');
+          setMainView((prev) => (prev === 'superadmin_panel' ? 'my_tasks' : 'superadmin_panel'));
+        }}
         notifications={notifications}
         unreadCount={unreadCount}
         onMarkNotificationRead={handleMarkNotificationRead}
         onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       />
 
-      {/* Auth Modal (Login / Register / Onboarding Invite) */}
+      {/* Unauthenticated Views: About Us, Contact Us, or Auth Screen (with Navbar above) */}
       {(!isAuthenticated || inviteToken) && (
-        <AuthModal 
-          onLoginSuccess={handleLoginSuccess}
-          initialInviteToken={inviteToken}
-        />
+        activePage === 'about' ? (
+          <main className="main-content">
+            <div className="content-container">
+              <AboutUsView onNavigateContact={() => setActivePage('contact')} />
+            </div>
+          </main>
+        ) : activePage === 'contact' ? (
+          <main className="main-content">
+            <div className="content-container">
+              <ContactUsView user={null} />
+            </div>
+          </main>
+        ) : (
+          <AuthModal
+            onLoginSuccess={handleLoginSuccess}
+            initialInviteToken={inviteToken}
+            requestedMode={authMode}
+            onModeChange={setAuthMode}
+          />
+        )
       )}
 
-      {/* Main Content Area */}
-      {isAuthenticated && (
+      {/* Main Content Area (Authenticated) */}
+      {isAuthenticated && !inviteToken && (
         <main className="main-content">
           {/* Top Banner for Urgent 1-Hour Tasks */}
           {urgentTasks.length > 0 && (
@@ -396,6 +442,12 @@ export default function App() {
           )}
 
           <div className="content-container">
+            {activePage === 'about' ? (
+              <AboutUsView onNavigateContact={() => setActivePage('contact')} />
+            ) : activePage === 'contact' ? (
+              <ContactUsView user={user} />
+            ) : (
+              <>
             {/* View Switcher for Organization Users */}
             {isOrgAccount && (
               <div className="view-mode-tabs">
@@ -617,6 +669,8 @@ export default function App() {
                   </div>
                 )}
               </div>
+            )}
+              </>
             )}
           </div>
         </main>
