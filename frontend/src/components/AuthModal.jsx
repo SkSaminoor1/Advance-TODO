@@ -17,8 +17,20 @@ import {
 import { api } from '../api/client';
 import BeforTymLogo from './BeforTymLogo';
 
-export default function AuthModal({ onLoginSuccess, initialInviteToken }) {
-  const [mode, setMode] = useState(initialInviteToken ? 'invite' : 'login'); // 'login', 'register', 'invite'
+export default function AuthModal({
+  onLoginSuccess,
+  initialInviteToken,
+  requestedMode,
+  onModeChange,
+}) {
+  const [mode, setMode] = useState(initialInviteToken ? 'invite' : (requestedMode || 'login')); // 'login', 'register', 'invite'
+
+  useEffect(() => {
+    if (!initialInviteToken && requestedMode && (requestedMode === 'login' || requestedMode === 'register')) {
+      setMode(requestedMode);
+      setError(null);
+    }
+  }, [requestedMode, initialInviteToken]);
   
   // Registration account type: 'PERSONAL' or 'ORGANIZATION'
   const [accountType, setAccountType] = useState('PERSONAL');
@@ -155,7 +167,11 @@ export default function AuthModal({ onLoginSuccess, initialInviteToken }) {
             <button 
               type="button" 
               className={`auth-tab ${mode === 'login' ? 'active' : ''}`}
-              onClick={() => { setMode('login'); setError(null); }}
+              onClick={() => {
+                setMode('login');
+                setError(null);
+                if (onModeChange) onModeChange('login');
+              }}
             >
               <LogIn size={16} />
               <span>Sign In</span>
@@ -163,7 +179,11 @@ export default function AuthModal({ onLoginSuccess, initialInviteToken }) {
             <button 
               type="button" 
               className={`auth-tab ${mode === 'register' ? 'active' : ''}`}
-              onClick={() => { setMode('register'); setError(null); }}
+              onClick={() => {
+                setMode('register');
+                setError(null);
+                if (onModeChange) onModeChange('register');
+              }}
             >
               <UserPlus size={16} />
               <span>Register</span>

@@ -14,11 +14,13 @@ import {
   Search,
   RefreshCw,
   AlertCircle,
+  MessageSquare
 } from 'lucide-react';
 import { api } from '../api/client';
 
 export default function SuperAdminPanel({ onBackToMyTasks }) {
   const [data, setData] = useState(null);
+  const [queries, setQueries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -29,8 +31,12 @@ export default function SuperAdminPanel({ onBackToMyTasks }) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.getSuperAdminOverview();
+      const [res, queriesRes] = await Promise.all([
+        api.getSuperAdminOverview(),
+        api.getSuperAdminQueries().catch(() => []),
+      ]);
       setData(res);
+      setQueries(queriesRes || []);
       // Expand first org by default
       if (res.organizations && res.organizations.length > 0) {
         const firstId = res.organizations[0].id;
@@ -53,6 +59,15 @@ export default function SuperAdminPanel({ onBackToMyTasks }) {
 
   const toggleBranch = (key) => {
     setExpandedBranches((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleQueryStatusChange = async (queryId, newStatus) => {
+    try {
+      const updated = await api.updateSuperAdminQueryStatus(queryId, newStatus);
+      setQueries((prev) => prev.map((q) => (q.id === updated.id ? updated : q)));
+    } catch (err) {
+      alert(err.message || 'Failed to update query status.');
+    }
   };
 
   const filteredOrgs = useMemo(() => {
@@ -461,6 +476,74 @@ export default function SuperAdminPanel({ onBackToMyTasks }) {
                       <span className="tree-count-pill">
                         {pu.total_tasks} total ({pu.completed_tasks} done)
                       </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {/* Section D: Contact Us Queries */}
+      <div className="superadmin-section-card">
+        <div className="superadmin-section-header">
+          <h3>
+            <MessageSquare size={17} style={{ display: 'inline', marginRight: 6, verticalAlign: '-3px' }} />
+            Customer &amp; Organization Queries ({queries.length})
+          </h3>
+        </div>
+        <div className="table-responsive">
+          <table className="org-table">
+            <thead>
+              <tr>
+                <th>From</th>
+                <th>Account / Org</th>
+                <th>Category</th>
+                <th>Subject &amp; Message</th>
+                <th>Submitted</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {queries.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="text-secondary">No Contact Us queries submitted yet.</td>
+                </tr>
+              ) : (
+                queries.map((q) => (
+                  <tr key={q.id}>
+                    <td>
+                      <div className="font-semibold">{q.name}</div>
+                      <div className="text-secondary" style={{ fontSize: '0.78rem' }}>{q.email}</div>
+                    </td>
+                    <td>
+                      {q.organization_name ? (
+                        <span className="role-badge supervisor">{q.organization_name}</span>
+                      ) : (
+                        <span className="role-badge employee">Personal</span>
+                      )}
+                    </td>
+                    <td><span className="tree-count-pill">{q.category}</span></td>
+                    <td style={{ maxWidth: '340px' }}>
+                      <div className="font-semibold">{q.subject}</div>
+                      <div className="text-secondary" style={{ fontSize: '0.8rem', whiteSpace: 'pre-wrap' }}>
+                        {q.message}
+                      </div>
+                    </td>
+                    <td className="text-secondary" style={{ whiteSpace: 'nowrap' }}>
+                      {q.created_at ? new Date(q.created_at).toLocaleString() : '—'}
+                    </td>
+                    <td>
+                      <select
+                        value={q.status}
+                        onChange={(e) => handleQueryStatusChange(q.id, e.target.value)}
+                        className="role-select"
+                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.78rem' }}
+                      >
+                        <option value="NEW">NEW</option>
+                        <option value="REVIEWED">REVIEWED</option>
+                        <option value="RESOLVED">RESOLVED</option>
+                      </select>
                     </td>
                   </tr>
                 ))

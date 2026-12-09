@@ -4,7 +4,7 @@ from django.utils import timezone
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
-from .models import Todo, Organization, UserProfile, OrganizationInvitation, OrganizationEmailSettings, TaskAuditLog, Notification, Project
+from .models import Todo, Organization, UserProfile, OrganizationInvitation, OrganizationEmailSettings, TaskAuditLog, Notification, Project, ContactQuery
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
@@ -569,3 +569,25 @@ class ProjectSerializer(serializers.ModelSerializer):
                 'punctuality_score': calculate_user_performance_score(m, organization=obj.organization),
             })
         return result
+
+
+class ContactQuerySerializer(serializers.ModelSerializer):
+    username = serializers.ReadOnlyField(source='user.username')
+
+    class Meta:
+        model = ContactQuery
+        fields = [
+            'id',
+            'user',
+            'username',
+            'name',
+            'email',
+            'account_type',
+            'organization_name',
+            'category',
+            'subject',
+            'message',
+            'status',
+            'created_at',
+        ]
+        read_only_fields = ['id', 'user', 'username', 'account_type', 'organization_name', 'status', 'created_at']

@@ -350,8 +350,26 @@ export const api = {
     window.URL.revokeObjectURL(url);
   },
 
-  // Product Owner / SuperAdmin Overview
+  // Product Owner / SuperAdmin Overview & Contact Queries
   getSuperAdminOverview: async () => {
     return request('/superadmin/overview/');
+  },
+
+  submitContactQuery: async (payload) => {
+    return request('/contact/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getSuperAdminQueries: async () => {
+    return request('/superadmin/queries/');
+  },
+
+  updateSuperAdminQueryStatus: async (id, status) => {
+    return request(`/superadmin/queries/${id}/`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
   },
 };

@@ -745,3 +745,50 @@ class MultiTenancyTodoAPITestCase(TestCase):
         personal_users = ok_resp.data['personal_users']
         self.assertEqual(len(personal_users), 1)
         self.assertEqual(personal_users[0]['username'], 'personal_john')
+
+
+    def test_contact_us_query_notifies_superadmin_and_status_update(self):
+        """Personal & Org users can submit Contact Us queries; SuperAdmin receives notification & manages queries."""
+        from todos.models import ContactQuery, Notification
+
+        super_user = User.objects.create_user(
+            username='platform_sa_contact',
+            email='owner@befortym.com',
+            password='superpassword',
+            is_staff=True,
+            is_superuser=True,
+        )
+
+        # Employee submits an organization query
+        self.client.force_authenticate(user=self.employee)
+        resp = self.client.post('/api/contact/', {
+            'name': 'Marcus Employee',
+            'email': 'employee@acmeworks.com',
+            'category': 'Organization Support',
+            'subject': 'Need help with Excel export',
+            'message': 'Can we export archived projects?',
+        }, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        query_id = resp.data['query']['id']
+        self.assertEqual(resp.data['query']['organization_name'], 'Acme Corp')
+
+        # SuperAdmin receives a CONTACT_QUERY notification
+        sa_notifs = Notification.objects.filter(recipient=super_user, notification_type='CONTACT_QUERY')
+        self.assertEqual(sa_notifs.count(), 1)
+        self.assertIn('Need help with Excel export', sa_notifs.first().title)
+
+        # Non-superusers cannot list or update queries (403)
+        self.assertEqual(self.client.get('/api/superadmin/queries/').status_code, status.HTTP_403_FORBIDDEN)
+        self.client.force_authenticate(user=self.owner)
+        self.assertEqual(self.client.get('/api/superadmin/queries/').status_code, status.HTTP_403_FORBIDDEN)
+
+        # SuperAdmin can list and mark query RESOLVED
+        self.client.force_authenticate(user=super_user)
+        list_resp = self.client.get('/api/superadmin/queries/')
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(list_resp.data), 1)
+
+        patch_resp = self.client.patch(f'/api/superadmin/queries/{query_id}/', {'status': 'RESOLVED'}, format='json')
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_resp.data['status'], 'RESOLVED')
+        self.assertEqual(ContactQuery.objects.get(id=query_id).status, 'RESOLVED')
